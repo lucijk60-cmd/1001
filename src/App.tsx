@@ -5,12 +5,14 @@ import {
   Crosshair,
   Download,
   Globe,
-  Info,
+  Maximize2,
   Play,
+  RotateCcw,
   Server,
   Settings,
   Shield,
   Skull,
+  Smartphone,
   TrendingUp,
   Users,
   X,
@@ -112,12 +114,61 @@ export default function App() {
   const runSyncSigRef = useRef('');
   const netSeqRef = useRef(0);
 
-  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const [isMobileRoute, setIsMobileRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.pathname.toLowerCase().startsWith('/mobile') ||
+      new URLSearchParams(window.location.search).get('mobile') === '1'
+    );
+  });
+  const [isPortraitPhone, setIsPortraitPhone] = useState(false);
+  const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   useEffect(() => {
-    const mq = window.matchMedia('(pointer: coarse)');
-    setIsTouchDevice(mq.matches || navigator.maxTouchPoints > 0);
+    const updateDevice = () => {
+      const mq = window.matchMedia('(pointer: coarse)');
+      const touch = mq.matches || navigator.maxTouchPoints > 0;
+      setIsTouchDevice(touch);
+      setIsPortraitPhone(window.innerWidth < 680 && window.innerHeight > window.innerWidth);
+    };
+    updateDevice();
+    window.addEventListener('resize', updateDevice);
+    window.addEventListener('orientationchange', updateDevice);
+    return () => {
+      window.removeEventListener('resize', updateDevice);
+      window.removeEventListener('orientationchange', updateDevice);
+    };
   }, []);
+
+  const toggleMobileFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+        const orientation = window.screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+        await orientation?.lock?.('landscape').catch(() => {});
+      } else {
+        await document.exitFullscreen?.();
+      }
+    } catch {
+      // Fullscreen may be restricted in embedded previews
+    }
+  };
+
+  const toggleMobileRouteMode = () => {
+    const nextMobile = !isMobileRoute;
+    setIsMobileRoute(nextMobile);
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({}, '', nextMobile ? '/mobile' : '/');
+    }
+    commitSave(
+      updateSettings(saveRef.current, {
+        touchMode: nextMobile ? 'always' : 'auto',
+      })
+    );
+  };
 
   // Connect to the built-in Node.js WebSocket multiplayer server (/ws)
   useEffect(() => {
@@ -187,10 +238,11 @@ export default function App() {
 
   const showTouchControls = useMemo(() => {
     if (screen !== 'playing' || modal !== null) return false;
+    if (isMobileRoute) return true;
     if (save.settings.touchMode === 'always') return true;
     if (save.settings.touchMode === 'off') return false;
     return isTouchDevice;
-  }, [screen, modal, save.settings.touchMode, isTouchDevice]);
+  }, [screen, modal, isMobileRoute, save.settings.touchMode, isTouchDevice]);
 
   const commitSave = (next: SaveData) => {
     saveRef.current = next;
@@ -623,7 +675,7 @@ export default function App() {
 
       {/* ==================== BATTLE ROYALE HORROR LOBBY ==================== */}
       {screen === 'menu' && (
-        <div className="fixed inset-0 z-10 flex flex-col justify-between p-4 sm:p-6 md:p-8">
+        <div className="fixed inset-0 z-10 flex flex-col justify-between px-safe pt-safe pb-safe sm:p-6 md:p-8">
           {/* Top Bar: Identity, Wallet, Rank & System Icons */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="border-l-2 border-[#c23030] pl-3">
@@ -652,6 +704,29 @@ export default function App() {
               </div>
               <button
                 type="button"
+                onClick={toggleMobileRouteMode}
+                aria-label="Toggle Mobile Mode"
+                title="Mobile Touch Mode (/mobile)"
+                className={`flex h-8 items-center gap-1 border px-2 text-[10px] font-semibold uppercase tracking-wide ${
+                  isMobileRoute
+                    ? 'border-emerald-400/60 bg-[#0b211a]/92 text-emerald-200'
+                    : 'border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45'
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{isMobileRoute ? 'Mobile On' : 'Mobile'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleMobileFullscreen()}
+                aria-label="Fullscreen"
+                title="Fullscreen & Landscape"
+                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => handleOpenModal('multiplayer')}
                 aria-label="Multiplayer status"
                 className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-amber-300/60 hover:text-amber-200"
@@ -665,14 +740,6 @@ export default function App() {
                 className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
               >
                 <Settings className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('credits')}
-                aria-label="Credits"
-                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
-              >
-                <Info className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
@@ -732,13 +799,16 @@ export default function App() {
                 <span>Multiplayer</span>
               </button>
 
-              {!isInstalled && isInstallable && (
+              {!isInstalled && (isInstallable || isIOS) && (
                 <button
                   type="button"
-                  onClick={install}
+                  onClick={() => {
+                    if (isInstallable) void install();
+                    else if (isIOS) setShowIOSGuide(true);
+                  }}
                   className="mt-1 flex items-center justify-center gap-2 border border-white/25 bg-[#121821]/92 py-2 text-xs font-medium text-white hover:border-white/50"
                 >
-                  <Download className="h-3.5 w-3.5" /> Install App
+                  <Download className="h-3.5 w-3.5" /> {isIOS ? 'Install on iPhone' : 'Install App'}
                 </button>
               )}
             </nav>
@@ -853,7 +923,49 @@ export default function App() {
           onGrenade={() => brEngineRef.current?.throwGrenade()}
           onHeal={() => brEngineRef.current?.useMedkit()}
           onSkill={() => brEngineRef.current?.triggerSkill()}
+          onLookDelta={(dx, dy) => brEngineRef.current?.adjustLookDelta(dx, dy)}
         />
+      )}
+
+      {/* Dismissible portrait rotate tip during active mobile gameplay */}
+      {screen === 'playing' && isPortraitPhone && !rotateHintDismissed && (
+        <div className="fixed top-2 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 border border-amber-400/45 bg-[#171209]/95 px-3 py-1.5 text-[11px] text-amber-200">
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Rotate phone to Landscape for best aim</span>
+          <button
+            type="button"
+            onClick={() => setRotateHintDismissed(true)}
+            aria-label="Dismiss rotate hint"
+            className="ml-1 text-white/70 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* iOS Safari Home Screen Install Guide Modal */}
+      {showIOSGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-sm border border-white/20 bg-[#0b0e13] p-5 text-xs text-[#cbd5e1]">
+            <h3 className="font-display text-base font-semibold text-white">
+              Install on iPhone / iPad
+            </h3>
+            <p className="mt-2 leading-relaxed">
+              1. Tap the <strong className="text-white">Share</strong> button in Safari toolbar.
+              <br />
+              2. Scroll down and tap <strong className="text-white">Add to Home Screen</strong>.
+              <br />
+              3. Launch from your Home Screen in full-screen Mobile Mode.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIOSGuide(false)}
+              className="mt-4 w-full border border-white/25 bg-[#141923] py-2 font-semibold text-white hover:bg-[#1e2635]"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
       )}
 
       {engineKind === 'hospital' && hospHud && (

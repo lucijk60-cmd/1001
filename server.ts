@@ -566,6 +566,7 @@ async function startServer() {
       res.sendFile(path.join(DIST_DIR, 'index.html'));
     });
   } else {
+    app.use(express.static(path.resolve(ROOT_DIR, 'public')));
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: 'spa',

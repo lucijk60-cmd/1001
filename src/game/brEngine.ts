@@ -1807,6 +1807,13 @@ export class BattleRoyaleEngine {
     if (e.pointerId === this.lookPointerId) this.lookPointerId = null;
   }
 
+  public adjustLookDelta(dx: number, dy: number): void {
+    if (this.screen !== 'playing') return;
+    const sens = 0.0048 * this.settings.cameraSensitivity * (this.aiming ? this.settings.adsSensitivity : 1);
+    this.camYaw -= dx * sens;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * sens, -0.58, 0.72);
+  }
+
   private showToast(text: string): void {
     this.toastText = text;
     this.toastTimer = 3.0;

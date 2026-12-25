@@ -44,6 +44,7 @@ interface TouchControlsProps {
   onGrenade?: () => void;
   onHeal?: () => void;
   onSkill?: () => void;
+  onLookDelta?: (dx: number, dy: number) => void;
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
@@ -73,12 +74,26 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onGrenade,
   onHeal,
   onSkill,
+  onLookDelta,
 }) => {
   const baseRef = useRef<HTMLDivElement>(null);
   const activePointer = useRef<number | null>(null);
+  const firePtrRef = useRef<number | null>(null);
+  const fireLastRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [sprinting, setSprinting] = useState(false);
   const [firing, setFiring] = useState(false);
+  const [leftFiring, setLeftFiring] = useState(false);
+
+  const tapHaptic = (ms = 10) => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // Ignore on unsupported devices
+    }
+  };
 
   if (!visible) return null;
 
@@ -109,8 +124,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const clampedScale = Math.max(0.8, Math.min(1.25, touchScale));
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex items-end justify-between px-2.5 pb-3 sm:px-5 sm:pb-5">
-      {/* Left Virtual Movement Joystick + Optional Left Fire Trigger */}
+    <div className="pointer-events-none fixed inset-0 z-20 flex items-end justify-between px-safe pb-safe">
+      {/* Left Virtual Movement Joystick + Optional Left Fire Trigger (Free Fire / Claw style) */}
       <div
         className="pointer-events-auto flex flex-col items-start gap-2"
         style={{ transform: `scale(${clampedScale})`, transformOrigin: 'bottom left' }}
@@ -119,9 +134,37 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-label="Left Fire Weapon"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setLeftFiring(true);
+                tapHaptic(12);
+                onFireChange?.(true);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                setLeftFiring(false);
+                if (!firing) onFireChange?.(false);
+              }}
+              onPointerCancel={() => {
+                setLeftFiring(false);
+                if (!firing) onFireChange?.(false);
+              }}
+              className={`flex h-11 w-11 items-center justify-center rounded-full border-2 touch-none ${
+                leftFiring
+                  ? 'border-amber-200 bg-[#d93838]/95 text-white scale-95'
+                  : 'border-[#ef4444]/80 bg-[#6b1515]/80 text-[#ffe4e4]'
+              }`}
+            >
+              <Flame className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
               aria-label="Heal"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                tapHaptic(10);
                 onHeal?.();
               }}
               className="flex h-9 items-center gap-1 border border-emerald-400/50 bg-[#082118]/85 px-2 text-[10px] font-semibold text-emerald-200"
@@ -257,17 +300,31 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   e.currentTarget.setPointerCapture(e.pointerId);
+                  firePtrRef.current = e.pointerId;
+                  fireLastRef.current = { x: e.clientX, y: e.clientY };
                   setFiring(true);
+                  tapHaptic(14);
                   onFireChange?.(true);
                 }}
-                onPointerUp={(e) => {
+                onPointerMove={(e) => {
+                  if (firePtrRef.current !== e.pointerId) return;
                   e.stopPropagation();
+                  const dx = e.clientX - fireLastRef.current.x;
+                  const dy = e.clientY - fireLastRef.current.y;
+                  fireLastRef.current = { x: e.clientX, y: e.clientY };
+                  onLookDelta?.(dx, dy);
+                }}
+                onPointerUp={(e) => {
+                  if (firePtrRef.current !== e.pointerId) return;
+                  e.stopPropagation();
+                  firePtrRef.current = null;
                   setFiring(false);
-                  onFireChange?.(false);
+                  if (!leftFiring) onFireChange?.(false);
                 }}
                 onPointerCancel={() => {
+                  firePtrRef.current = null;
                   setFiring(false);
-                  onFireChange?.(false);
+                  if (!leftFiring) onFireChange?.(false);
                 }}
                 className={`flex h-16 w-16 items-center justify-center rounded-full border-2 font-bold touch-none sm:h-[72px] sm:w-[72px] ${
                   firing
