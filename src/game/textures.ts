@@ -18,6 +18,7 @@ export interface HospitalMaterials {
   glassPod: THREE.MeshPhysicalMaterial;
   glowLab: THREE.MeshStandardMaterial;
   glowExit: THREE.MeshStandardMaterial;
+  glowExitRed: THREE.MeshStandardMaterial;
   glowWarning: THREE.MeshStandardMaterial;
   contactShadow: THREE.MeshBasicMaterial;
   dispose: () => void;
@@ -332,6 +333,34 @@ function makeContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function makeExitSignTexture(
+  label: string,
+  bgColor: string,
+  fgColor: string,
+  maxAniso: number
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = fgColor;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+  ctx.fillStyle = fgColor;
+  ctx.font = 'bold 124px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = fgColor;
+  ctx.shadowBlur = 18;
+  ctx.fillText(label, c.width / 2, c.height / 2 + 6);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
 export function createHospitalMaterials(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean
@@ -348,6 +377,7 @@ export function createHospitalMaterials(
   const doorLabMap = makeDoorTexture('#2b3b44', '#2a9d8f', maxAniso);
   const bloodMap = makeBloodDecalTexture();
   const shadowMap = makeContactShadowTexture();
+  const exitRedTex = makeExitSignTexture('EXIT', '#220606', '#ff3b3b', maxAniso);
 
   const textures: THREE.Texture[] = [
     floorMaps.map,
@@ -362,13 +392,14 @@ export function createHospitalMaterials(
     doorLabMap,
     bloodMap,
     shadowMap,
+    exitRedTex,
   ];
 
   const floorTile = new THREE.MeshStandardMaterial({
     map: floorMaps.map,
     roughnessMap: floorMaps.roughnessMap,
-    roughness: 0.78,
-    metalness: 0.08,
+    roughness: 0.62,
+    metalness: 0.16,
   });
 
   const floorConcrete = new THREE.MeshStandardMaterial({
@@ -482,6 +513,15 @@ export function createHospitalMaterials(
     roughness: 0.3,
   });
 
+  const glowExitRed = new THREE.MeshStandardMaterial({
+    map: exitRedTex,
+    emissiveMap: exitRedTex,
+    color: 0xffffff,
+    emissive: 0xff2b2b,
+    emissiveIntensity: 2.4,
+    roughness: 0.2,
+  });
+
   const glowWarning = new THREE.MeshStandardMaterial({
     color: 0x6b1d1d,
     emissive: 0xe03e3e,
@@ -517,6 +557,7 @@ export function createHospitalMaterials(
     glassPod,
     glowLab,
     glowExit,
+    glowExitRed,
     glowWarning,
     contactShadow,
   ];
@@ -539,6 +580,7 @@ export function createHospitalMaterials(
     glassPod,
     glowLab,
     glowExit,
+    glowExitRed,
     glowWarning,
     contactShadow,
     dispose: () => {

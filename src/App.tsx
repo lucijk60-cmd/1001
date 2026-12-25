@@ -72,6 +72,7 @@ export default function App() {
   const [hud, setHud] = useState<LiveHudSnapshot | null>(null);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const runSyncSigRef = useRef('');
 
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
@@ -103,6 +104,29 @@ export default function App() {
     const engine = new HorrorGameEngine(container, saveRef.current, {
       onHudUpdate: (snap) => {
         setHud(snap);
+        const cur = saveRef.current;
+        if (screenRef.current === 'playing' && cur.activeRun && !cur.activeRun.settlementProcessed) {
+          const sig = `${snap.hasWardKey ? 1 : 0}|${snap.hasLabKey ? 1 : 0}|${snap.openedDoors.join(',')}|${snap.collectedLootIds.join(',')}|${snap.revealedSecretDoors.join(',')}|${snap.discoveredRooms.join(',')}|${snap.runGhostCores}`;
+          if (sig !== runSyncSigRef.current) {
+            runSyncSigRef.current = sig;
+            const updated: SaveData = {
+              ...cur,
+              activeRun: {
+                ...cur.activeRun,
+                hasWardKey: snap.hasWardKey,
+                hasLabKey: snap.hasLabKey,
+                openedDoors: snap.openedDoors,
+                collectedLootIds: snap.collectedLootIds,
+                revealedSecretDoors: snap.revealedSecretDoors,
+                discoveredRooms: snap.discoveredRooms,
+                ghostCoresEarned: Math.max(cur.activeRun.ghostCoresEarned, snap.runGhostCores),
+              },
+              lastPlayedAt: Date.now(),
+            };
+            saveRef.current = updated;
+            persistSave(updated);
+          }
+        }
       },
       onDiamondCollected: (roomId) => {
         const cur = saveRef.current;
@@ -237,6 +261,7 @@ export default function App() {
       pick.baseValue
     );
     saveRef.current = nextSave;
+    runSyncSigRef.current = '';
     setSave(nextSave);
     engineRef.current?.syncSave(nextSave);
     setModal(null);
@@ -253,14 +278,20 @@ export default function App() {
       return;
     }
     const cur = saveRef.current;
-    if (cur.activeRun && !cur.settledRunIds.includes(cur.activeRun.runId)) {
+    if (
+      cur.activeRun &&
+      !cur.activeRun.settlementProcessed &&
+      !cur.settledRunIds.includes(cur.activeRun.runId)
+    ) {
+      runSyncSigRef.current = '';
       setModal(null);
       setSummary(null);
       setScreen('playing');
       engineRef.current?.startRun(
         cur.activeRun.diamondSpawnRoom,
         cur.activeRun.diamondValue,
-        true
+        true,
+        cur.activeRun
       );
       return;
     }

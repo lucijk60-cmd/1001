@@ -505,6 +505,117 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
     group.add(m);
   }
 
+  // Reference-inspired composite hospital horror props (lightweight for mobile FPS)
+  function addWheelchair(x: number, z: number, rotY = 0): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.56), mats.fabricBed);
+    seat.position.y = 0.52;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.58, 0.06), mats.fabricBed);
+    back.position.set(0, 0.82, 0.25);
+    const wheelGeo = new THREE.TorusGeometry(0.32, 0.032, 6, 14);
+    [-0.32, 0.32].forEach((wx) => {
+      const wheel = new THREE.Mesh(wheelGeo, mats.metalDark);
+      wheel.rotation.y = Math.PI / 2;
+      wheel.position.set(wx, 0.34, 0.08);
+      g.add(wheel);
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.24, 6), mats.metalChrome);
+      handle.rotation.x = Math.PI / 2;
+      handle.position.set(wx * 0.8, 1.05, 0.36);
+      g.add(handle);
+    });
+    [-0.24, 0.24].forEach((wx) => {
+      const frontWheel = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 6, 10), mats.metalDark);
+      frontWheel.rotation.y = Math.PI / 2;
+      frontWheel.position.set(wx, 0.13, -0.25);
+      g.add(frontWheel);
+    });
+    g.add(seat, back);
+    group.add(g);
+    addPropBox(x, z, 0.72, 1.05, 0.72, false);
+  }
+
+  function addIVStand(x: number, z: number): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.05, 6), mats.metalDark);
+    base.position.y = 0.03;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 1.85, 6), mats.metalChrome);
+    pole.position.y = 0.94;
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.025, 0.025), mats.metalChrome);
+    cross.position.y = 1.84;
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.05), mats.glassPod);
+    bag.position.set(-0.16, 1.66, 0);
+    g.add(base, pole, cross, bag);
+    group.add(g);
+  }
+
+  function addOxygenTanks(x: number, z: number): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0x3f5b54, roughness: 0.42, metalness: 0.58 });
+    [-0.18, 0.18].forEach((tx) => {
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.15, 10), tankMat);
+      cyl.position.set(tx, 0.58, 0);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.metalDark);
+      cap.position.set(tx, 1.15, 0);
+      const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 6), mats.metalChrome);
+      valve.position.set(tx, 1.32, 0);
+      g.add(cyl, cap, valve);
+    });
+    group.add(g);
+    addPropBox(x, z, 0.65, 1.35, 0.38, false);
+  }
+
+  function addFireExtinguisher(x: number, z: number, rotY = 0): void {
+    const g = new THREE.Group();
+    g.position.set(x, 1.15, z);
+    g.rotation.y = rotY;
+    const redMat = new THREE.MeshStandardMaterial({ color: 0x8b1c1c, roughness: 0.36, metalness: 0.45 });
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.48, 10), redMat);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.14, 6), mats.metalDark);
+    nozzle.position.y = 0.28;
+    g.add(tank, nozzle);
+    group.add(g);
+  }
+
+  function addHangingExitSign(x: number, z: number, rotY = 0, useRed = true): void {
+    const g = new THREE.Group();
+    g.position.set(x, 3.35, z);
+    g.rotation.y = rotY;
+    const rodL = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.65, 6), mats.metalDark);
+    rodL.position.set(-0.42, 0.36, 0);
+    const rodR = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.65, 6), mats.metalDark);
+    rodR.position.set(0.42, 0.36, 0);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.42, 0.1), mats.metalDark);
+    const faceMat = useRed ? mats.glowExitRed : mats.glowExit;
+    const faceA = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.34), faceMat);
+    faceA.position.z = 0.055;
+    const faceB = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.34), faceMat);
+    faceB.rotation.y = Math.PI;
+    faceB.position.z = -0.055;
+    g.add(rodL, rodR, frame, faceA, faceB);
+    group.add(g);
+  }
+
+  function addOverheadPipeRun(x1: number, z1: number, x2: number, z2: number, y: number): void {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const cx = (x1 + x2) / 2;
+    const cz = (z1 + z2) / 2;
+    const pipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, len, 8),
+      mats.metalDark
+    );
+    pipe.position.set(cx, y, cz);
+    if (Math.abs(x2 - x1) > Math.abs(z2 - z1)) {
+      pipe.rotation.z = Math.PI / 2;
+    } else {
+      pipe.rotation.x = Math.PI / 2;
+    }
+    group.add(pipe);
+  }
+
   // Place props across hospital
   addReceptionDesk(-4.8, 15.8);
   addHospitalBed(-22.5, 14.5, 0);
@@ -528,6 +639,49 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
   addCryoPod(11.0, -22.5);
   addCryoPod(21.5, -15.5);
 
+  // Wheelchairs, IV stands, oxygen tanks, fire extinguishers (clear of patrol paths)
+  addWheelchair(2.15, 10.6, -0.55);
+  addWheelchair(-8.4, 21.8, 0.72);
+  addWheelchair(24.6, 5.1, -1.1);
+  addWheelchair(-14.2, -12.6, 0.35);
+
+  addIVStand(-20.4, 14.5);
+  addIVStand(17.5, 15.2);
+  addIVStand(-17.8, -2.2);
+  addIVStand(-1.2, -21.2);
+
+  addOxygenTanks(-9.2, 13.0);
+  addOxygenTanks(13.2, -6.9);
+  addOxygenTanks(-24.8, 2.6);
+
+  addFireExtinguisher(-2.6, 1.5, Math.PI / 2);
+  addFireExtinguisher(2.6, 9.2, -Math.PI / 2);
+  addFireExtinguisher(11.6, -1.5, -Math.PI / 2);
+
+  // Exposed overhead corridor pipes matching reference screenshots
+  addOverheadPipeRun(-2.3, -5.8, -2.3, 11.8, 3.68);
+  addOverheadPipeRun(2.3, -5.8, 2.3, 11.8, 3.72);
+  addOverheadPipeRun(-17.8, 4.6, -3.2, 4.6, 3.68);
+  addOverheadPipeRun(3.2, 4.6, 17.8, 4.6, 3.68);
+  addOverheadPipeRun(-11.5, -13.2, 11.5, -13.2, 3.66);
+
+  // Fallen glowing fluorescent tube on central corridor floor (reference iconic light contrast)
+  const fallenTube = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 1.45, 8),
+    new THREE.MeshBasicMaterial({ color: 0xdff6ff })
+  );
+  fallenTube.rotation.z = Math.PI / 2;
+  fallenTube.rotation.y = 0.42;
+  fallenTube.position.set(1.65, 0.04, 1.8);
+  group.add(fallenTube);
+
+  // Hanging red glowing EXIT signs down key horror sightlines
+  addHangingExitSign(0, 11.4, 0, true);
+  addHangingExitSign(0, -5.4, 0, true);
+  addHangingExitSign(-10.5, 7.0, Math.PI / 2, true);
+  addHangingExitSign(10.5, 7.0, Math.PI / 2, true);
+  addHangingExitSign(0, -13.4, 0, true);
+
   // Blood decals
   addBloodDecal(-19.2, -1.8, 2.4);
   addBloodDecal(0.3, 6.2, 1.9);
@@ -536,21 +690,21 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
   addBloodDecal(19.0, 16.0, 1.6);
   addBloodDecal(-0.5, -19.5, 2.1);
 
-  // --- CEILING FLUORESCENT FIXTURES & FLICKERING LIGHTS ---
+  // --- CEILING FLUORESCENT FIXTURES, CRIMSON EMERGENCY LIGHTS & FLICKERING LIGHTS ---
   const fixtureConfigs: Array<{ x: number; z: number; color: number; intensity: number; dist: number; flicker?: boolean }> = [
-    { x: 0, z: 19, color: 0xc2d4d8, intensity: 14, dist: 22 },
-    { x: 0, z: 6, color: 0xb7c9cc, intensity: 9, dist: 16, flicker: true },
-    { x: 0, z: -2, color: 0xaab7bc, intensity: 7, dist: 15, flicker: true },
-    { x: -15, z: 7, color: 0xaebcb9, intensity: 8, dist: 14, flicker: true },
-    { x: 14, z: 7, color: 0xbcc7c2, intensity: 9, dist: 15 },
-    { x: -19, z: -2, color: 0xc4e0e6, intensity: 12, dist: 16 },
-    { x: -19, z: 16, color: 0xc4a29c, intensity: 8, dist: 15, flicker: true },
-    { x: 19, z: 17, color: 0xc2c9be, intensity: 11, dist: 18 },
-    { x: 19, z: -2, color: 0xb4bfc2, intensity: 10, dist: 16 },
-    { x: 0, z: -10, color: 0xd98e82, intensity: 9, dist: 16, flicker: true },
-    { x: 0, z: -20, color: 0xd4d0be, intensity: 10, dist: 16 },
-    { x: -12, z: -20, color: 0x7ba6b5, intensity: 9, dist: 15 },
-    { x: 16, z: -18, color: 0x45c4cf, intensity: 14, dist: 20, flicker: true },
+    { x: 0, z: 19, color: 0xaac4cb, intensity: 11, dist: 21 },
+    { x: 0, z: 6, color: 0x99b8bc, intensity: 8, dist: 16, flicker: true },
+    { x: 0, z: -2, color: 0xd92626, intensity: 14, dist: 17, flicker: true }, // Crimson horror corridor glow
+    { x: -15, z: 7, color: 0x9ab3b0, intensity: 7.5, dist: 15, flicker: true },
+    { x: 14, z: 7, color: 0xd92c2c, intensity: 12, dist: 16 }, // Red emergency ward wing
+    { x: -19, z: -2, color: 0xb7dbe3, intensity: 12, dist: 16 },
+    { x: -19, z: 16, color: 0xc94242, intensity: 10, dist: 15, flicker: true },
+    { x: 19, z: 17, color: 0xb1c2b8, intensity: 9.5, dist: 18 },
+    { x: 19, z: -2, color: 0x9cb3b8, intensity: 9, dist: 16 },
+    { x: 0, z: -10, color: 0xe62929, intensity: 16, dist: 19, flicker: true }, // Dramatic elevator red silhouette zone
+    { x: 0, z: -20, color: 0xc9c6b4, intensity: 10, dist: 16 },
+    { x: -12, z: -20, color: 0x6c9cb0, intensity: 9, dist: 15 },
+    { x: 16, z: -18, color: 0x3ec8d6, intensity: 15, dist: 21, flicker: true },
   ];
 
   fixtureConfigs.forEach((cfg, idx) => {
@@ -578,6 +732,11 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
       });
     }
   });
+
+  // Low floor bounce light for fallen fluorescent tube
+  const floorTubeLight = new THREE.PointLight(0xbbeeff, 5.5, 9, 2.0);
+  floorTubeLight.position.set(1.65, 0.35, 1.8);
+  group.add(floorTubeLight);
 
   // --- EXTRACTION POINTS ---
   const extractionPoints: ExtractionPointDef[] = [];
@@ -610,13 +769,13 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
   addExtractionPoint('extract_lobby', 'Lobby Evacuation Gate', 0, 24.1);
   addExtractionPoint('extract_lab', 'Lab Emergency Hatch', 23.2, -23.0);
 
-  // --- CURATED LOOT & KEY SPAWNS ---
+  // --- CURATED LOOT & KEY SPAWNS (verified collision-free) ---
   const lootSpawns: LootSpawnDef[] = [
     { id: 'loot_ward_key', kind: 'ward_key', x: 23.5, z: 22.8, amount: 1, roomId: 'ward_a', label: 'Ward 304 Brass Key' },
     { id: 'loot_lab_key', kind: 'lab_key', x: 21.5, z: -4.2, amount: 1, roomId: 'ward_b', label: 'Sub-Level Keycard' },
     { id: 'loot_med_lobby', kind: 'medkit', x: -7.5, z: 15.8, amount: 1, roomId: 'lobby', label: 'Field Medkit' },
     { id: 'loot_bat_west', kind: 'battery', x: -13.5, z: 6.2, amount: 1, roomId: 'corridor_west', label: 'Lithium Cell' },
-    { id: 'loot_salt_or2', kind: 'ghost_salt', x: -23.2, z: 12.2, amount: 1, roomId: 'or_2', label: 'Consecrated Salt' },
+    { id: 'loot_salt_or2', kind: 'ghost_salt', x: -20.2, z: 12.6, amount: 1, roomId: 'or_2', label: 'Consecrated Salt' },
     { id: 'loot_med_or1', kind: 'medkit', x: -23.8, z: -5.2, amount: 1, roomId: 'or_1', label: 'Field Medkit' },
     { id: 'loot_bat_warda', kind: 'battery', x: 14.0, z: 12.5, amount: 1, roomId: 'ward_a', label: 'Lithium Cell' },
     { id: 'loot_core_1', kind: 'ghost_core', x: -15.5, z: 20.0, amount: 25, roomId: 'or_2', label: 'Ghost Core Cache (+25)' },
@@ -637,15 +796,15 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
     { roomId: 'lab', x: 16.0, z: -23.0 },
   ];
 
-  // Supernatural enemy spawns with corridor patrol loops
+  // Supernatural enemy spawns with collision-free corridor patrol loops
   const enemySpawns: EnemySpawnDef[] = [
     {
       type: 'shadow_stalker',
       x: 0,
       z: -10,
       patrol: [
-        [-7, -10],
-        [7, -10],
+        [-4.2, -10],
+        [4.2, -10],
         [0, -10],
         [0, 6],
         [0, -2],
@@ -673,7 +832,7 @@ export function buildHospitalWorld(mats: HospitalMaterials): HospitalWorld {
         [-19, 7],
         [-19, 15],
         [-19, 7],
-        [-19, -2],
+        [-16.2, -2],
         [-19, 7],
       ],
     },

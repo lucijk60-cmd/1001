@@ -152,6 +152,7 @@ function sanitizeSave(raw: unknown): SaveData {
     obj.activeRun &&
     typeof obj.activeRun === 'object' &&
     typeof obj.activeRun.runId === 'string' &&
+    obj.activeRun.settlementProcessed !== true &&
     !settledRunIds.includes(obj.activeRun.runId)
       ? {
           runId: obj.activeRun.runId,
@@ -173,7 +174,18 @@ function sanitizeSave(raw: unknown): SaveData {
             ? obj.activeRun.discoveredRooms.filter((s): s is string => typeof s === 'string')
             : ['lobby'],
           evidenceCollected: Math.floor(sanitizeNumber(obj.activeRun.evidenceCollected, 0, 0, 100)),
-          settlementProcessed: Boolean(obj.activeRun.settlementProcessed),
+          settlementProcessed: false,
+          hasWardKey: obj.activeRun.hasWardKey === true,
+          hasLabKey: obj.activeRun.hasLabKey === true,
+          openedDoors: Array.isArray(obj.activeRun.openedDoors)
+            ? obj.activeRun.openedDoors.filter((s): s is string => typeof s === 'string')
+            : [],
+          collectedLootIds: Array.isArray(obj.activeRun.collectedLootIds)
+            ? obj.activeRun.collectedLootIds.filter((s): s is string => typeof s === 'string')
+            : [],
+          revealedSecretDoors: Array.isArray(obj.activeRun.revealedSecretDoors)
+            ? obj.activeRun.revealedSecretDoors.filter((s): s is string => typeof s === 'string')
+            : [],
         }
       : null;
 
@@ -207,7 +219,9 @@ export function applyInactivityDecay(save: SaveData, now = Date.now()): SaveData
   if (inactiveMs <= INACTIVITY_GRACE_MS || save.xp <= 0) {
     return { ...save, lastDecayCheckAt: now, lastDecayAmount: 0 };
   }
-  const extraDays = Math.floor((inactiveMs - INACTIVITY_GRACE_MS) / (24 * 60 * 60 * 1000)) + 1;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // Exact rule: 0% during first 3 full days (72h), then 5% per additional inactive day
+  const extraDays = Math.max(1, Math.ceil((inactiveMs - INACTIVITY_GRACE_MS) / DAY_MS));
   const decayFactor = Math.min(0.65, extraDays * DAILY_DECAY_RATE);
   const lostXp = Math.max(1, Math.floor(save.xp * decayFactor));
   const nextXp = Math.max(0, save.xp - lostXp);
@@ -274,6 +288,11 @@ export function startNewActiveRun(save: SaveData, regionId: string, diamondSpawn
     discoveredRooms: ['lobby'],
     evidenceCollected: 0,
     settlementProcessed: false,
+    hasWardKey: false,
+    hasLabKey: false,
+    openedDoors: [],
+    collectedLootIds: [],
+    revealedSecretDoors: [],
   };
 
   // Keys are run-scoped in Chapter 1 so players must explore to unlock rooms each run
@@ -318,7 +337,11 @@ export function settleRun(
   const walletBefore = save.diamondWallet;
   const rankBefore = save.rank;
 
-  if (save.settledRunIds.includes(params.runId)) {
+  const alreadySettled =
+    save.settledRunIds.includes(params.runId) ||
+    Boolean(save.activeRun && save.activeRun.runId === params.runId && save.activeRun.settlementProcessed);
+
+  if (alreadySettled) {
     return {
       save,
       summary: {
@@ -326,7 +349,7 @@ export function settleRun(
         outcome: params.outcome,
         regionName: params.regionName,
         diamondCollected: params.diamondCollected,
-        diamondRunValue: params.diamondRunValue,
+        diamondRunValue: Math.max(0, Math.floor(params.diamondRunValue)),
         diamondRetained: 0,
         diamondLost: 0,
         walletBefore,
@@ -337,27 +360,42 @@ export function settleRun(
         rankAfter: rankBefore,
         rankName: getRankForXp(save.xp).name,
         secretsFound: params.secretsFound.length,
-        survivalSeconds: params.survivalSeconds,
+        survivalSeconds: Math.max(0, Math.floor(params.survivalSeconds)),
         causeOfDeath: params.causeOfDeath,
         duplicateBlocked: true,
       },
     };
   }
 
+  // Strictly validate Diamond value against activeRun when matching to prevent tampering
+  const safeDiamondValue =
+    save.activeRun && save.activeRun.runId === params.runId
+      ? Math.floor(sanitizeNumber(save.activeRun.diamondValue, 0, 0, 10000))
+      : Math.floor(sanitizeNumber(params.diamondRunValue, 0, 0, 10000));
+
+  const safeDiamondCollected =
+    save.activeRun && save.activeRun.runId === params.runId
+      ? Boolean(params.diamondCollected || save.activeRun.diamondCollected)
+      : Boolean(params.diamondCollected);
+
   let diamondRetained = 0;
   let diamondLost = 0;
-  if (params.diamondCollected && params.diamondRunValue > 0) {
+  if (safeDiamondCollected && safeDiamondValue > 0) {
     if (params.outcome === 'extracted') {
-      diamondRetained = params.diamondRunValue;
+      diamondRetained = safeDiamondValue;
       diamondLost = 0;
     } else {
       // Death rule: 50% retained, 50% permanently lost
-      diamondRetained = Math.floor(params.diamondRunValue * 0.5);
-      diamondLost = params.diamondRunValue - diamondRetained;
+      diamondRetained = Math.floor(safeDiamondValue * 0.5);
+      diamondLost = safeDiamondValue - diamondRetained;
     }
   }
 
-  const nextXp = save.xp + Math.max(0, Math.floor(params.xpEarned));
+  const safeXpEarned = Math.floor(sanitizeNumber(params.xpEarned, 0, 0, 5000));
+  const safeRunCores = Math.floor(sanitizeNumber(params.ghostCoresEarned, 0, 0, 2500));
+  const safeSurvivalSeconds = Math.floor(sanitizeNumber(params.survivalSeconds, 0, 0, 1_000_000));
+
+  const nextXp = save.xp + safeXpEarned;
   const nextRankDef = getRankForXp(nextXp);
   let rankBonusCores = 0;
   for (const r of RANK_TABLE) {
@@ -366,7 +404,7 @@ export function settleRun(
     }
   }
 
-  const totalGhostCores = Math.max(0, Math.floor(params.ghostCoresEarned)) + rankBonusCores;
+  const totalGhostCores = safeRunCores + rankBonusCores;
 
   const nextSave: SaveData = {
     ...save,
@@ -377,7 +415,7 @@ export function settleRun(
     totalDiamondsLost: save.totalDiamondsLost + diamondLost,
     runsCompleted: save.runsCompleted + (params.outcome === 'extracted' ? 1 : 0),
     runsFailed: save.runsFailed + (params.outcome === 'died' ? 1 : 0),
-    bestSurvivalSeconds: Math.max(save.bestSurvivalSeconds, Math.floor(params.survivalSeconds)),
+    bestSurvivalSeconds: Math.max(save.bestSurvivalSeconds, safeSurvivalSeconds),
     storyProgress:
       params.outcome === 'extracted'
         ? Math.min(100, Math.max(save.storyProgress, 15 + save.runsCompleted * 10))
@@ -398,19 +436,19 @@ export function settleRun(
       runId: params.runId,
       outcome: params.outcome,
       regionName: params.regionName,
-      diamondCollected: params.diamondCollected,
-      diamondRunValue: params.diamondRunValue,
+      diamondCollected: safeDiamondCollected,
+      diamondRunValue: safeDiamondValue,
       diamondRetained,
       diamondLost,
       walletBefore,
       walletAfter: nextSave.diamondWallet,
       ghostCoresEarned: totalGhostCores,
-      xpEarned: Math.max(0, Math.floor(params.xpEarned)),
+      xpEarned: safeXpEarned,
       rankBefore,
       rankAfter: nextRankDef.rank,
       rankName: nextRankDef.name,
       secretsFound: params.secretsFound.length,
-      survivalSeconds: Math.floor(params.survivalSeconds),
+      survivalSeconds: safeSurvivalSeconds,
       causeOfDeath: params.causeOfDeath,
     },
   };

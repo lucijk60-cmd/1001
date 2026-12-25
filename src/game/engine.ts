@@ -21,6 +21,7 @@ import {
 } from './models';
 import { createHospitalMaterials, type HospitalMaterials } from './textures';
 import type {
+  ActiveRunState,
   CameraMode,
   EnemyTypeId,
   GameScreen,
@@ -108,6 +109,24 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+function disposeObjectTree(root: THREE.Object3D, sharedMaterials?: Set<THREE.Material>): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh & { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    if (Array.isArray(mesh.material)) {
+      mesh.material.forEach((m) => {
+        if (m && !sharedMaterials?.has(m)) materials.add(m);
+      });
+    } else if (mesh.material && !sharedMaterials?.has(mesh.material)) {
+      materials.add(mesh.material);
+    }
+  });
+  geometries.forEach((g) => g.dispose());
+  materials.forEach((m) => m.dispose());
+}
+
 export class HorrorGameEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
@@ -125,8 +144,10 @@ export class HorrorGameEngine {
 
   private frameId = 0;
   private disposed = false;
+  private hiddenPaused = false;
   private hudTimer = 0;
   private menuOrbitTime = 0;
+  private sharedMaterialSet = new Set<THREE.Material>();
 
   private screen: GameScreen = 'menu';
   private saveSnapshot: SaveData;
@@ -214,6 +235,7 @@ export class HorrorGameEngine {
   private onPointerUpBound: (e: PointerEvent) => void;
   private onContextLostBound: (e: Event) => void;
   private onContextRestoredBound: () => void;
+  private onVisibilityChangeBound: () => void;
 
   constructor(container: HTMLElement, initialSave: SaveData, callbacks: EngineCallbacks) {
     this.container = container;
@@ -223,8 +245,8 @@ export class HorrorGameEngine {
     this.isSoftwareGl = detectSoftwareWebGL();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0f14);
-    this.scene.fog = new THREE.FogExp2(0x0b0f14, 0.052);
+    this.scene.background = new THREE.Color(0x07090d);
+    this.scene.fog = new THREE.FogExp2(0x07090d, 0.044);
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -268,6 +290,9 @@ export class HorrorGameEngine {
     this.scene.add(moonKey);
 
     this.mats = createHospitalMaterials(this.renderer, this.isSoftwareGl);
+    Object.values(this.mats).forEach((val) => {
+      if (val instanceof THREE.Material) this.sharedMaterialSet.add(val);
+    });
     this.world = buildHospitalWorld(this.mats);
     this.scene.add(this.world.group);
 
@@ -311,7 +336,21 @@ export class HorrorGameEngine {
     };
     this.onContextRestoredBound = () => {
       this.clock.getDelta();
-      this.scheduleNextFrame();
+      if (!this.hiddenPaused) this.scheduleNextFrame();
+    };
+    this.onVisibilityChangeBound = () => {
+      if (this.disposed) return;
+      if (document.hidden) {
+        this.hiddenPaused = true;
+        cancelAnimationFrame(this.frameId);
+        clearTimeout(this.frameId);
+        this.audio.setPaused(true);
+      } else {
+        this.hiddenPaused = false;
+        this.clock.getDelta();
+        if (this.screen === 'playing') this.audio.setPaused(false);
+        this.scheduleNextFrame();
+      }
     };
 
     window.addEventListener('resize', this.onResizeBound);
@@ -323,6 +362,7 @@ export class HorrorGameEngine {
     window.addEventListener('pointercancel', this.onPointerUpBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound);
+    document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
 
     this.clock.getDelta();
     this.tick();
@@ -382,16 +422,26 @@ export class HorrorGameEngine {
     this.screen = screen;
     if (screen === 'playing') {
       this.audio.unlock();
+      if (!this.hiddenPaused) this.audio.setPaused(false);
       this.clock.getDelta();
+    } else if (screen === 'paused') {
+      this.audio.setPaused(true);
+    } else {
+      if (!this.hiddenPaused) this.audio.setPaused(false);
     }
   }
 
-  public startRun(diamondRoomId: string, diamondValue: number, resetPlayer = true): void {
+  public startRun(
+    diamondRoomId: string,
+    diamondValue: number,
+    resetPlayer = true,
+    restoreState?: ActiveRunState
+  ): void {
     this.audio.unlock();
     this.runSettled = false;
-    this.runDiamondCollected = false;
-    this.runGhostCores = 0;
-    this.runXp = 0;
+    this.runDiamondCollected = Boolean(restoreState?.diamondCollected);
+    this.runGhostCores = restoreState?.ghostCoresEarned ?? 0;
+    this.runXp = restoreState?.xpEarned ?? 0;
     this.runElapsed = 0;
     this.extractionProgress = 0;
     this.fearLevel = 0;
@@ -401,11 +451,13 @@ export class HorrorGameEngine {
     this.ghostSenseActive = false;
     this.ghostSenseTimer = 0;
     this.ghostSenseCooldown = 0;
-    this.discoveredRooms = new Set(['lobby']);
-    this.revealedSecretDoors = new Set();
-    this.secretsFound = new Set();
-    this.hasWardKey = this.saveSnapshot.inventory.ward_key > 0;
-    this.hasLabKey = this.saveSnapshot.inventory.lab_key > 0;
+    this.discoveredRooms = new Set(
+      restoreState?.discoveredRooms?.length ? restoreState.discoveredRooms : ['lobby']
+    );
+    this.revealedSecretDoors = new Set(restoreState?.revealedSecretDoors ?? []);
+    this.secretsFound = new Set(restoreState?.secretsFound ?? []);
+    this.hasWardKey = Boolean(restoreState?.hasWardKey) || this.saveSnapshot.inventory.ward_key > 0;
+    this.hasLabKey = Boolean(restoreState?.hasLabKey) || this.saveSnapshot.inventory.lab_key > 0;
 
     if (resetPlayer) {
       this.px = this.world.playerSpawn.x;
@@ -424,42 +476,67 @@ export class HorrorGameEngine {
       this.sprinting = false;
     }
 
-    this.prepareRunWorld(diamondRoomId, diamondValue);
+    this.prepareRunWorld(diamondRoomId, diamondValue, restoreState);
     this.setScreen('playing');
-    this.showToast('Locate the single Diamond and extract alive.');
+    this.showToast(
+      restoreState?.diamondCollected
+        ? 'Run resumed — Diamond secured. Reach an Extraction Point!'
+        : restoreState
+          ? 'Run resumed — progress restored.'
+          : 'Locate the single Diamond and extract alive.'
+    );
     this.emitHudSnapshot();
   }
 
-  private prepareRunWorld(diamondRoomId: string, diamondValue: number): void {
+  private prepareRunWorld(
+    diamondRoomId: string,
+    diamondValue: number,
+    restoreState?: ActiveRunState
+  ): void {
     this.runDiamondValue = diamondValue;
+    const openedDoorSet = new Set(restoreState?.openedDoors ?? []);
+    const revealedSecretSet = new Set(restoreState?.revealedSecretDoors ?? []);
+    const collectedLootSet = new Set(restoreState?.collectedLootIds ?? []);
 
-    // Reset doors
+    // Reset doors (preserving restored open/revealed state if resuming)
     this.world.doors.forEach((d) => {
-      d.open = false;
-      d.openProgress = 0;
-      d.collider.open = false;
-      d.collider.blocksSight = true;
-      d.revealed = !d.isSecret;
-      d.mesh.position.x = 0;
-      d.mesh.rotation.y = 0;
+      const isOpen = openedDoorSet.has(d.id);
+      d.open = isOpen;
+      d.openProgress = isOpen ? 1 : 0;
+      d.collider.open = isOpen;
+      d.collider.blocksSight = !isOpen;
+      d.revealed = !d.isSecret || revealedSecretSet.has(d.id) || isOpen;
+      if (d.isSecret) {
+        d.mesh.position.x = isOpen ? 2.55 : 0;
+        d.mesh.rotation.y = 0;
+      } else {
+        d.mesh.position.x = 0;
+        d.mesh.rotation.y = isOpen ? Math.PI * 0.56 : 0;
+      }
     });
 
-    // Clear old loot meshes
-    this.activeLoots.forEach((l) => this.scene.remove(l.mesh));
+    // Dispose and clear old loot meshes
+    this.activeLoots.forEach((l) => {
+      this.scene.remove(l.mesh);
+      disposeObjectTree(l.mesh, this.sharedMaterialSet);
+    });
     this.activeLoots = [];
     this.world.lootSpawns.forEach((def) => {
       const mesh =
         def.kind === 'ghost_core'
           ? buildGhostCoreMesh(this.mats.contactShadow)
           : buildLootMesh(def.kind, this.mats.contactShadow);
+      const alreadyCollected = collectedLootSet.has(def.id);
       mesh.position.set(def.x, 0, def.z);
+      mesh.visible = !alreadyCollected;
       this.scene.add(mesh);
-      this.activeLoots.push({ def, mesh, collected: false });
+      this.activeLoots.push({ def, mesh, collected: alreadyCollected });
     });
 
-    // Spawn exactly ONE Diamond for this run
+    // Spawn exactly ONE Diamond for this run (hidden if already carried in restored run)
     if (this.diamondMesh) {
       this.scene.remove(this.diamondMesh);
+      disposeObjectTree(this.diamondMesh, this.sharedMaterialSet);
       this.diamondMesh = null;
     }
     const chosen =
@@ -468,10 +545,14 @@ export class HorrorGameEngine {
     this.runDiamondPos = { x: chosen.x, z: chosen.z, roomId: chosen.roomId };
     this.diamondMesh = buildDiamondMesh(this.mats.contactShadow);
     this.diamondMesh.position.set(chosen.x, 0, chosen.z);
+    this.diamondMesh.visible = !restoreState?.diamondCollected;
     this.scene.add(this.diamondMesh);
 
-    // Clear & rebuild enemies
-    this.enemies.forEach((e) => this.scene.remove(e.rig.root));
+    // Dispose, clear & rebuild enemies
+    this.enemies.forEach((e) => {
+      this.scene.remove(e.rig.root);
+      disposeObjectTree(e.rig.root, this.sharedMaterialSet);
+    });
     this.enemies = this.world.enemySpawns.map((sp, i) => {
       const rig = buildEnemyRig(sp.type, this.mats.contactShadow);
       rig.root.position.set(sp.x, 0, sp.z);
@@ -499,8 +580,14 @@ export class HorrorGameEngine {
   }
 
   public setJoystick(x: number, y: number): void {
-    this.joystickInput.x = x;
-    this.joystickInput.y = y;
+    const len = Math.hypot(x, y);
+    if (len > 1) {
+      this.joystickInput.x = x / len;
+      this.joystickInput.y = y / len;
+    } else {
+      this.joystickInput.x = x;
+      this.joystickInput.y = y;
+    }
   }
 
   public setTouchSprint(active: boolean): void {
@@ -795,7 +882,7 @@ export class HorrorGameEngine {
   }
 
   private scheduleNextFrame(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.hiddenPaused) return;
     if (this.isSoftwareGl) {
       this.afterDraw(() => this.tick());
     } else {
@@ -812,7 +899,7 @@ export class HorrorGameEngine {
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.hiddenPaused) return;
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
       if (state === gl.UNSIGNALED) {
         this.frameId = window.setTimeout(poll, 5);
@@ -825,7 +912,7 @@ export class HorrorGameEngine {
   }
 
   private tick(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.hiddenPaused) return;
     const rawDt = this.clock.getDelta();
     const dt = Math.min(rawDt, 0.08);
     const elapsed = this.clock.elapsedTime;
@@ -1294,9 +1381,31 @@ export class HorrorGameEngine {
       const mdz = tz - e.z;
       const md = Math.hypot(mdx, mdz);
       if (md > 0.15) {
+        // Allow roaming/chasing monsters to push open unlocked, non-secret doors
+        for (const d of this.world.doors) {
+          if (!d.open && !d.lockedBy && !d.isSecret) {
+            if (Math.hypot(e.x - d.x, e.z - d.z) < 1.65) {
+              d.open = true;
+              d.collider.open = true;
+              d.collider.blocksSight = false;
+            }
+          }
+        }
+
         const stepX = (mdx / md) * spd * dt;
         const stepZ = (mdz / md) * spd * dt;
-        const nextPos = this.resolveCircleVsWorld(e.x + stepX, e.z + stepZ, 0.44);
+        const intended = Math.hypot(stepX, stepZ);
+        let nextPos = this.resolveCircleVsWorld(e.x + stepX, e.z + stepZ, 0.44);
+        const moved = Math.hypot(nextPos.x - e.x, nextPos.z - e.z);
+        // Perpendicular wall-slide fallback if stalled against a corner/frame
+        if (intended > 0.001 && moved < intended * 0.25) {
+          const slideX = this.resolveCircleVsWorld(e.x + Math.sign(stepX || 1) * intended * 0.85, e.z, 0.44);
+          const slideZ = this.resolveCircleVsWorld(e.x, e.z + Math.sign(stepZ || 1) * intended * 0.85, 0.44);
+          const distX = Math.hypot(slideX.x - e.x, slideX.z - e.z);
+          const distZ = Math.hypot(slideZ.x - e.x, slideZ.z - e.z);
+          if (distX > moved && distX >= distZ) nextPos = slideX;
+          else if (distZ > moved) nextPos = slideZ;
+        }
         e.x = nextPos.x;
         e.z = nextPos.z;
         const targetYaw = Math.atan2(-mdx, -mdz);
@@ -1558,6 +1667,27 @@ export class HorrorGameEngine {
     window.removeEventListener('pointercancel', this.onPointerUpBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityChangeBound);
+
+    this.activeLoots.forEach((l) => disposeObjectTree(l.mesh, this.sharedMaterialSet));
+    this.activeLoots = [];
+    if (this.diamondMesh) {
+      disposeObjectTree(this.diamondMesh, this.sharedMaterialSet);
+      this.diamondMesh = null;
+    }
+    this.enemies.forEach((e) => disposeObjectTree(e.rig.root, this.sharedMaterialSet));
+    this.enemies = [];
+    disposeObjectTree(this.playerRig.root, this.sharedMaterialSet);
+    disposeObjectTree(this.world.group, this.sharedMaterialSet);
+    if (this.dustPoints) {
+      this.dustPoints.geometry.dispose();
+      (this.dustPoints.material as THREE.Material).dispose();
+      this.dustPoints = null;
+    }
+    if (this.scene.environment) {
+      this.scene.environment.dispose();
+      this.scene.environment = null;
+    }
 
     this.audio.dispose();
     this.mats.dispose();

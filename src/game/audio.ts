@@ -58,6 +58,15 @@ export class HorrorAudioEngine {
     this.applyVolume();
   }
 
+  public setPaused(paused: boolean): void {
+    if (!this.ctx) return;
+    if (paused && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    } else if (!paused && this.ctx.state === 'suspended' && !this.muted) {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   private applyVolume(): void {
     if (!this.ctx || !this.masterGain || !this.sfxGain || !this.ambientGain) return;
     const now = this.ctx.currentTime;

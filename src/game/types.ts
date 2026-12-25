@@ -107,6 +107,11 @@ export interface ActiveRunState {
   discoveredRooms: string[];
   evidenceCollected: number;
   settlementProcessed: boolean;
+  hasWardKey?: boolean;
+  hasLabKey?: boolean;
+  openedDoors?: string[];
+  collectedLootIds?: string[];
+  revealedSecretDoors?: string[];
 }
 
 export interface RunSummary {
