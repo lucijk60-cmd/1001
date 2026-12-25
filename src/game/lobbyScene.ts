@@ -194,11 +194,21 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
   bankStrip.receiveShadow = true;
   group.add(bankStrip);
 
-  // Paved courtyard pad
-  const pad = new THREE.Mesh(track(new THREE.CylinderGeometry(9.2, 9.5, 0.06, 28)), asphaltMat);
+  // Paved courtyard pad + segmented concrete curb rim stones
+  const pad = new THREE.Mesh(track(new THREE.CylinderGeometry(9.2, 9.5, 0.06, 32)), asphaltMat);
   pad.position.set(0, 0.02, 0.5);
   pad.receiveShadow = true;
   group.add(pad);
+  const curbGeo = track(new THREE.BoxGeometry(1.15, 0.18, 0.34));
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    const curb = new THREE.Mesh(curbGeo, i % 3 === 0 ? yellowPaint : concreteMat);
+    curb.position.set(Math.sin(a) * 9.35, 0.09, 0.5 + Math.cos(a) * 9.35);
+    curb.rotation.y = a;
+    curb.castShadow = true;
+    curb.receiveShadow = true;
+    group.add(curb);
+  }
 
   // === 2. CONCRETE CHARACTER SHOWCASE DAIS WITH 'H' MARKING ===
   const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(2.35, 2.58, daisTopY, 32)), darkConcreteMat);
@@ -370,6 +380,40 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
   shack.add(sWalls, sWindow, sRoof);
   group.add(shack);
 
+  // Tactical field generator prop beside the guard shack (tubular frame, glowing gauge, spinning fan)
+  const genGroup = new THREE.Group();
+  genGroup.position.set(5.1, 0.04, 3.0);
+  genGroup.rotation.y = -0.95;
+  const genBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.35, 0.78, 0.82)), yellowPaint);
+  genBody.position.y = 0.42;
+  genBody.castShadow = true;
+  genBody.receiveShadow = true;
+  const genFrameTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.46, 0.08, 0.92)), rustSteelMat);
+  genFrameTop.position.y = 0.86;
+  const genSkidL = new THREE.Mesh(track(new THREE.BoxGeometry(1.48, 0.08, 0.14)), darkConcreteMat);
+  genSkidL.position.set(0, 0.04, -0.34);
+  const genSkidR = genSkidL.clone();
+  genSkidR.position.z = 0.34;
+  const genMeter = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(0.24, 0.14)),
+    track(new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 1.4 }))
+  );
+  genMeter.position.set(0.45, 0.58, 0.415);
+  const genFan = new THREE.Group();
+  genFan.position.set(-0.26, 0.46, 0.42);
+  const genFanHub = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8)), rustSteelMat);
+  genFanHub.rotation.x = Math.PI / 2;
+  genFan.add(genFanHub);
+  for (let b = 0; b < 4; b++) {
+    const blade = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.36, 0.025)), darkConcreteMat);
+    blade.rotation.z = (b / 4) * Math.PI * 2;
+    genFan.add(blade);
+  }
+  const genExhaust = new THREE.Mesh(track(new THREE.CylinderGeometry(0.05, 0.06, 0.55, 8)), rustSteelMat);
+  genExhaust.position.set(-0.52, 1.05, -0.2);
+  genGroup.add(genBody, genFrameTop, genSkidL, genSkidR, genMeter, genFan, genExhaust);
+  group.add(genGroup);
+
   // Radio mast with red aviation warning beacon
   const mastX = 8.4, mastZ = -4.2;
   const mast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.28, 12.5, 6)), rustSteelMat);
@@ -464,10 +508,13 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     pier.position.set(bx, 3.0, 0);
     bridgeGroup.add(pier);
     if (bx < 75) {
-      // Steel truss diagonal framing
+      // Steel truss diagonal framing + upper chord steel beam + arch curve rib
+      const topChord = new THREE.Mesh(track(new THREE.BoxGeometry(25.2, 0.55, 0.6)), bridgeSteelMat);
+      topChord.position.set(bx + 12.5, 14.8, -3.4);
+      bridgeGroup.add(topChord);
       for (let t = 0; t < 3; t++) {
         const tx = bx + 4 + t * 8;
-        const trussL = new THREE.Mesh(track(new THREE.BoxGeometry(0.35, 6.2, 0.35)), bridgeSteelMat);
+        const trussL = new THREE.Mesh(track(new THREE.BoxGeometry(0.38, 6.4, 0.38)), bridgeSteelMat);
         trussL.position.set(tx, 11.8, -3.4);
         trussL.rotation.z = 0.42;
         const trussR = trussL.clone();
@@ -475,11 +522,20 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
         trussR.position.x = tx + 3.2;
         bridgeGroup.add(trussL, trussR);
       }
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(bx, 9.2, 3.6),
+        new THREE.Vector3(bx + 12.5, 16.2, 3.6),
+        new THREE.Vector3(bx + 25, 9.2, 3.6),
+      ]);
+      const archRib = new THREE.Mesh(track(new THREE.TubeGeometry(archCurve, 12, 0.24, 6, false)), bridgeSteelMat);
+      bridgeGroup.add(archRib);
     }
-    // Bridge deck sodium lamps
+    // Bridge deck sodium lamps mounted on slender poles
+    const lampPole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.1, 0.14, 2.8, 6)), bridgeSteelMat);
+    lampPole.position.set(bx, 10.2, 4.1);
     const lampGlow = new THREE.Mesh(track(new THREE.SphereGeometry(0.45, 6, 6)), headlightMat);
-    lampGlow.position.set(bx, 11.2, 4.1);
-    bridgeGroup.add(lampGlow);
+    lampGlow.position.set(bx, 11.6, 4.1);
+    bridgeGroup.add(lampPole, lampGlow);
   }
   group.add(bridgeGroup);
 
@@ -586,23 +642,31 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
   group.add(daisRim);
 
   const baseFlagPos = flagGeo.attributes.position.array.slice() as Float32Array;
+  let lastElapsed = 0;
+  let lastFlagNormalTime = 0;
 
   const update = (elapsed: number) => {
+    const dt = Math.min(0.08, Math.max(0.001, elapsed - lastElapsed));
+    lastElapsed = elapsed;
+
+    // Spin generator exhaust fan smoothly
+    genFan.rotation.z -= dt * 11.5;
+
     // Flicker campfire
     const f = 0.85 + Math.sin(elapsed * 14.5) * 0.12 + Math.cos(elapsed * 23.1) * 0.08;
     fireLight.intensity = 16 * f;
     flame.scale.set(0.9 + f * 0.18, 0.8 + f * 0.35, 0.9 + f * 0.18);
 
-    // Float embers upward with gentle swirl
+    // Float embers upward with frame-rate independent swirl
     const ePos = emberGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < emberCount; i++) {
-      let ey = ePos.getY(i) + 0.014 * emberSpeeds[i];
+      let ey = ePos.getY(i) + dt * 1.15 * emberSpeeds[i];
       if (ey > 4.2) {
         ey = 0.95;
         ePos.setX(i, 2.9 + (Math.random() - 0.5) * 0.42);
         ePos.setZ(i, 2.3 + (Math.random() - 0.5) * 0.42);
       } else {
-        ePos.setX(i, ePos.getX(i) + Math.sin(elapsed * 2.5 + i) * 0.0025);
+        ePos.setX(i, ePos.getX(i) + Math.sin(elapsed * 2.5 + i) * dt * 0.18);
       }
       ePos.setY(i, ey);
     }
@@ -621,7 +685,7 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     boat.rotation.z = Math.sin(elapsed * 1.1) * 0.04;
     boat.rotation.x = Math.cos(elapsed * 0.85) * 0.025;
 
-    // Flutter flag cloth vertices
+    // Flutter flag cloth vertices & recompute vertex normals (throttled ~25Hz) so lighting ripples accurately
     const pos = flagGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const bx = baseFlagPos[i * 3];
@@ -630,6 +694,10 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
       pos.setZ(i, Math.sin(elapsed * 4.5 - bx * 2.8 + by * 1.2) * 0.18 * pin);
     }
     pos.needsUpdate = true;
+    if (elapsed - lastFlagNormalTime >= 0.04) {
+      lastFlagNormalTime = elapsed;
+      flagGeo.computeVertexNormals();
+    }
   };
 
   const dispose = () => {

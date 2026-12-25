@@ -230,13 +230,27 @@ export function buildHumanoidRig(
   vestPlateF.position.set(0, 0.13, -0.155);
   const vestPlateB = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.24, 0.04), gearMat);
   vestPlateB.position.set(0, 0.13, 0.145);
+  // MOLLE webbing bars across chest plate
+  for (let row = 0; row < 3; row++) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.014, 0.016), leatherMat);
+    bar.position.set(0, 0.09 + row * 0.048, -0.18);
+    vestOverlay.add(bar);
+  }
+  const radioBox = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.09, 0.032), gearMat);
+  radioBox.position.set(-0.115, 0.17, -0.165);
+  const radioAnt = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.14, 6), gearMat);
+  radioAnt.position.set(-0.115, 0.27, -0.165);
   const pouchL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.04), leatherMat);
   pouchL.position.set(-0.08, 0.04, -0.185);
   const pouchR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.04), leatherMat);
   pouchR.position.set(0.08, 0.04, -0.185);
   const patch = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.015), accentMat);
   patch.position.set(0.08, 0.2, -0.18);
-  vestOverlay.add(vestPlateF, vestPlateB, pouchL, pouchR, patch);
+  const buckleL = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.022, 0.02), brassMat);
+  buckleL.position.set(-0.1, 0.265, -0.12);
+  const buckleR = buckleL.clone();
+  buckleR.position.x = 0.1;
+  vestOverlay.add(vestPlateF, vestPlateB, radioBox, radioAnt, pouchL, pouchR, patch, buckleL, buckleR);
   chest.add(vestOverlay);
 
   // Hood Overlay (for urban hoodie outfit)
@@ -330,9 +344,13 @@ export function buildHumanoidRig(
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 8), irisMat);
     iris.position.set(x, 0.135, -0.107);
     head.add(iris);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.009, 0.012), hairMat);
-    brow.position.set(x, 0.156, -0.1);
-    brow.rotation.z = x < 0 ? 0.08 : -0.08;
+    // Tiny specular catchlight so eyes look alive under key light
+    const gleam = new THREE.Mesh(new THREE.SphereGeometry(0.0028, 6, 6), eyeWhiteMat);
+    gleam.position.set(x + 0.003, 0.138, -0.114);
+    head.add(gleam);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.009, 0.013), hairMat);
+    brow.position.set(x, 0.156, -0.101);
+    brow.rotation.z = x < 0 ? 0.1 : -0.1;
     head.add(brow);
   });
 
@@ -364,7 +382,26 @@ export function buildHumanoidRig(
   hBand.position.set(0, 0.152, 0.01);
   const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.03), gearMat);
   nvgMount.position.set(0, 0.195, -0.118);
-  helmet.add(hShell, hBand, nvgMount);
+  const nvgArm = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.022, 0.048), gearMat);
+  nvgArm.position.set(0, 0.215, -0.145);
+  [-0.022, 0.022].forEach((nx) => {
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.028, 10), wardGlowMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(nx, 0.215, -0.165);
+    helmet.add(lens);
+  });
+  // Tactical comms earcups & boom mic
+  [-0.118, 0.118].forEach((ex) => {
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 10), gearMat);
+    cup.rotation.z = Math.PI / 2;
+    cup.position.set(ex, 0.122, 0.006);
+    helmet.add(cup);
+  });
+  const micBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.11, 6), gearMat);
+  micBoom.rotation.x = Math.PI / 2;
+  micBoom.rotation.z = 0.25;
+  micBoom.position.set(-0.095, 0.085, -0.055);
+  helmet.add(hShell, hBand, nvgMount, nvgArm, micBoom);
   head.add(helmet);
 
   const boonie = new THREE.Group();
@@ -403,6 +440,15 @@ export function buildHumanoidRig(
     const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), jacketMat);
     shoulder.add(deltoid);
 
+    // Sculpted tactical shoulder pauldron guard
+    const pauldron = new THREE.Mesh(
+      new THREE.SphereGeometry(0.082, 12, 8, 0, Math.PI, 0, Math.PI * 0.52),
+      gearMat
+    );
+    pauldron.rotation.z = side * -0.45;
+    pauldron.position.set(side * 0.012, 0.018, 0);
+    shoulder.add(pauldron);
+
     const upperArmGeo = makeLimbLathe([[0.05, -0.28], [0.06, -0.12], [0.064, 0]], 12);
     const upperArm = new THREE.Mesh(upperArmGeo, jacketMat);
     upperArm.castShadow = true;
@@ -412,13 +458,18 @@ export function buildHumanoidRig(
     elbow.position.set(0, -0.28, 0);
     shoulder.add(elbow);
 
-    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), jacketMat);
+    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), gearMat);
     elbow.add(elbowJoint);
 
     const foreGeo = makeLimbLathe([[0.038, -0.25], [0.048, -0.12], [0.05, 0]], 12);
     const forearm = new THREE.Mesh(foreGeo, jacketMat);
     forearm.castShadow = true;
     elbow.add(forearm);
+
+    // Forearm tactical bracer plate
+    const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.05, 0.11, 10), gearMat);
+    bracer.position.set(0, -0.13, 0);
+    elbow.add(bracer);
 
     const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.04, 10), leatherMat);
     cuff.position.y = -0.24;
@@ -428,16 +479,18 @@ export function buildHumanoidRig(
     hand.position.set(0, -0.265, 0);
     elbow.add(hand);
 
-    // Sculpted palm + thumb + finger block in tactical glove
+    // Sculpted palm + armored knuckle bar + thumb + finger block in tactical glove
     const palm = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.072, 0.032), leatherMat);
     palm.position.y = -0.032;
+    const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.018, 0.022), brassMat);
+    knuckle.position.set(0, -0.058, 0.012);
     const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.026), leatherMat);
     fingers.position.set(0, -0.082, -0.008);
     fingers.rotation.x = 0.28;
     const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.044, 0.022), leatherMat);
     thumb.position.set(-side * 0.038, -0.04, -0.014);
     thumb.rotation.z = side * 0.35;
-    hand.add(palm, fingers, thumb);
+    hand.add(palm, knuckle, fingers, thumb);
 
     return { shoulder, elbow, hand };
   };

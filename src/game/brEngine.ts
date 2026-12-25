@@ -367,6 +367,7 @@ export class BattleRoyaleEngine {
   private loots: ActiveLootItem[] = [];
   private tracers: TracerEffect[] = [];
   private bursts: BurstEffect[] = [];
+  private sharedBurstGeo = new THREE.SphereGeometry(0.28, 10, 10);
   private grenadesInFlight: GrenadeProj[] = [];
   private airdrop: AirdropEntity | null = null;
   private airdropTimer = 38;
@@ -475,14 +476,17 @@ export class BattleRoyaleEngine {
     this.scene.add(this.sunKey);
     this.scene.add(this.sunKey.target);
 
-    if (!this.isSoftwareGl) {
+    const isMobileTouch =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+    if (!this.isSoftwareGl && !isMobileTouch && this.settings.graphicsQuality === 'high') {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
-        0.34,
-        0.42,
-        0.88
+        0.28,
+        0.38,
+        0.9
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
@@ -610,8 +614,11 @@ export class BattleRoyaleEngine {
       this.renderer.setPixelRatio(1);
       return;
     }
+    const isMobileTouch =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
     const dpr = window.devicePixelRatio || 1;
-    const cap = q === 'low' ? 1 : q === 'medium' ? 1.5 : Math.min(2, dpr);
+    const cap = q === 'low' ? 1 : isMobileTouch ? 1.25 : q === 'medium' ? 1.5 : Math.min(2, dpr);
     this.renderer.setPixelRatio(Math.min(dpr, cap));
   }
 
@@ -797,7 +804,6 @@ export class BattleRoyaleEngine {
 
     this.bursts.forEach((b) => {
       this.scene.remove(b.mesh);
-      b.mesh.geometry.dispose();
       (b.mesh.material as THREE.Material).dispose();
     });
     this.bursts = [];
@@ -1103,6 +1109,12 @@ export class BattleRoyaleEngine {
   }
 
   private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, color: number): void {
+    if (this.tracers.length >= 36) {
+      const old = this.tracers.shift()!;
+      this.scene.remove(old.line);
+      old.line.geometry.dispose();
+      (old.line.material as THREE.Material).dispose();
+    }
     const geo = new THREE.BufferGeometry().setFromPoints([start.clone(), end.clone()]);
     const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
     const line = new THREE.Line(geo, mat);
@@ -1111,8 +1123,13 @@ export class BattleRoyaleEngine {
   }
 
   private spawnBurst(x: number, y: number, z: number, color: number, maxScale = 0.7, duration = 0.28): void {
+    if (this.bursts.length >= 24) {
+      const old = this.bursts.shift()!;
+      this.scene.remove(old.mesh);
+      (old.mesh.material as THREE.Material).dispose();
+    }
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 10, 10),
+      this.sharedBurstGeo,
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })
     );
     mesh.position.set(x, y, z);
@@ -1861,20 +1878,26 @@ export class BattleRoyaleEngine {
 
     if (this.screen === 'playing' && !this.matchEnded) {
       this.updatePlaying(dt, elapsed);
-      // Track tight shadow camera frustum around player for crisp dynamic 3D shadows
+      // Track tight shadow camera frustum snapped to texel grid (eliminates shadow crawling/shimmer glitches!)
       if (this.sunKey.castShadow) {
         const sDir = this.waterSky.sunDir;
-        this.sunKey.position.set(this.px + sDir.x * 110, sDir.y * 110, this.pz + sDir.z * 110);
-        this.sunKey.target.position.set(this.px, 0, this.pz);
+        const smSize = this.sunKey.shadow.mapSize.x || 1024;
+        const texelWorld = 130 / smSize;
+        const snappedX = Math.round(this.px / texelWorld) * texelWorld;
+        const snappedZ = Math.round(this.pz / texelWorld) * texelWorld;
+        this.sunKey.position.set(snappedX + sDir.x * 110, sDir.y * 110, snappedZ + sDir.z * 110);
+        this.sunKey.target.position.set(snappedX, 0, snappedZ);
       }
-      // Smoothly interpolate live remote multiplayer survivor avatars
+      // Smoothly interpolate live remote multiplayer survivor avatars with safe height clamping
       for (const rp of this.remotePlayers.values()) {
         const prevX = rp.x;
         const prevZ = rp.z;
         const k = 1 - Math.exp(-12 * dt);
-        rp.x += (rp.targetX - rp.x) * k;
-        rp.y += (rp.targetY - rp.y) * k;
-        rp.z += (rp.targetZ - rp.z) * k;
+        if (Number.isFinite(rp.targetX)) rp.x += (rp.targetX - rp.x) * k;
+        if (Number.isFinite(rp.targetZ)) rp.z += (rp.targetZ - rp.z) * k;
+        const floorY = getWalkableHeightAt(rp.x, rp.z);
+        const safeTargetY = Number.isFinite(rp.targetY) ? Math.max(floorY - 0.1, rp.targetY) : floorY;
+        rp.y += (safeTargetY - rp.y) * k;
         rp.yaw += Math.atan2(Math.sin(rp.targetYaw - rp.yaw), Math.cos(rp.targetYaw - rp.yaw)) * k;
         rp.speed = Math.hypot(rp.x - prevX, rp.z - prevZ) / Math.max(dt, 0.001);
         rp.rig.root.position.set(rp.x, rp.y, rp.z);
@@ -1900,7 +1923,7 @@ export class BattleRoyaleEngine {
       for (const rp of this.remotePlayers.values()) rp.rig.root.visible = false;
     }
 
-    if (this.composer && !this.isSoftwareGl && this.settings.graphicsQuality !== 'low') {
+    if (this.composer && !this.isSoftwareGl && this.settings.graphicsQuality === 'high') {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -1944,7 +1967,6 @@ export class BattleRoyaleEngine {
       b.ttl -= dt;
       if (b.ttl <= 0) {
         this.scene.remove(b.mesh);
-        b.mesh.geometry.dispose();
         (b.mesh.material as THREE.Material).dispose();
         this.bursts.splice(i, 1);
       } else {
@@ -2761,6 +2783,7 @@ export class BattleRoyaleEngine {
     this.composer?.dispose();
     this.zoneMesh.geometry.dispose();
     (this.zoneMesh.material as THREE.Material).dispose();
+    this.sharedBurstGeo.dispose();
     this.muzzleFlashMesh.geometry.dispose();
     (this.muzzleFlashMesh.material as THREE.Material).dispose();
     if (this.scene.environment) {

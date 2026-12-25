@@ -62,6 +62,7 @@ interface RoomState {
   createdAtMs: number;
   players: Map<string, PlayerState>;
   sockets: Map<string, WebSocket>;
+  dirtyPlayers: Set<string>;
   zone: {
     phase: number;
     centerX: number;
@@ -136,16 +137,32 @@ function loadLeaderboard(): void {
   }
 }
 
+let saveInFlight = false;
+let saveQueued = false;
+
 function saveLeaderboard(): void {
-  try {
-    if (!LEADERBOARD_PATH.startsWith(DATA_DIR + path.sep)) return;
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = `${LEADERBOARD_PATH}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(leaderboard, null, 2), 'utf8');
-    fs.renameSync(tmp, LEADERBOARD_PATH);
-  } catch {
-    // Non-fatal in read-only runtimes; in-memory state stays valid
+  if (!LEADERBOARD_PATH.startsWith(DATA_DIR + path.sep)) return;
+  if (saveInFlight) {
+    saveQueued = true;
+    return;
   }
+  saveInFlight = true;
+  const payload = JSON.stringify(leaderboard, null, 2);
+  const tmp = `${LEADERBOARD_PATH}.tmp`;
+  void fs.promises
+    .mkdir(DATA_DIR, { recursive: true })
+    .then(() => fs.promises.writeFile(tmp, payload, 'utf8'))
+    .then(() => fs.promises.rename(tmp, LEADERBOARD_PATH))
+    .catch(() => {
+      // Non-fatal in read-only runtimes; in-memory state stays valid
+    })
+    .finally(() => {
+      saveInFlight = false;
+      if (saveQueued) {
+        saveQueued = false;
+        saveLeaderboard();
+      }
+    });
 }
 
 function getOrCreateRoom(requestedRoomId: string, requestedMode: string): RoomState | null {
@@ -162,6 +179,7 @@ function getOrCreateRoom(requestedRoomId: string, requestedMode: string): RoomSt
     createdAtMs: Date.now(),
     players: new Map(),
     sockets: new Map(),
+    dirtyPlayers: new Set(),
     zone: {
       phase: 1,
       centerX: 0,
@@ -452,30 +470,8 @@ async function startServer() {
           self.alive = self.hp > 0;
         }
 
-        broadcastToRoom(
-          room,
-          {
-            type: 'state:delta',
-            tick: now,
-            players: [
-              {
-                playerId: self.playerId,
-                playerName: self.playerName,
-                characterId: self.characterId,
-                x: self.x,
-                y: self.y,
-                z: self.z,
-                yaw: self.yaw,
-                hp: self.hp,
-                maxHp: self.maxHp,
-                weaponId: self.weaponId,
-                alive: self.alive,
-                downed: self.downed,
-              },
-            ],
-          },
-          session.playerId
-        );
+        // Coalesce movement into dirtyPlayers so 15 Hz server tick batches once per room (zero broadcast storm!)
+        room.dirtyPlayers.add(self.playerId);
         return;
       }
 
@@ -544,6 +540,42 @@ async function startServer() {
     });
   });
 
+  // Coalesced 15 Hz room delta broadcast tick (smooth networking, minimal CPU/JSON overhead)
+  const deltaTickTimer = setInterval(() => {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      if (room.dirtyPlayers.size === 0) continue;
+      const updates: Array<Partial<PlayerState>> = [];
+      for (const pid of room.dirtyPlayers) {
+        const p = room.players.get(pid);
+        if (!p) continue;
+        updates.push({
+          playerId: p.playerId,
+          playerName: p.playerName,
+          characterId: p.characterId,
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          yaw: p.yaw,
+          hp: p.hp,
+          maxHp: p.maxHp,
+          weaponId: p.weaponId,
+          alive: p.alive,
+          downed: p.downed,
+        });
+      }
+      room.dirtyPlayers.clear();
+      if (updates.length > 0) {
+        broadcastToRoom(room, {
+          type: 'state:delta',
+          tick: now,
+          players: updates,
+        });
+      }
+    }
+  }, 66);
+  deltaTickTimer.unref();
+
   // Periodic room cleanup for stale sockets (every 30s)
   const cleanupTimer = setInterval(() => {
     const cutoff = Date.now() - 120000;
@@ -553,6 +585,7 @@ async function startServer() {
         if (!sock || sock.readyState !== WebSocket.OPEN || p.lastSeenMs < cutoff) {
           room.players.delete(pid);
           room.sockets.delete(pid);
+          room.dirtyPlayers.delete(pid);
         }
       }
       if (room.players.size === 0) rooms.delete(rid);
