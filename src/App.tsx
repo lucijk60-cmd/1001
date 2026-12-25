@@ -32,7 +32,11 @@ import { BattleRoyaleEngine } from './game/brEngine';
 import { CHARACTER_MAP } from './game/characters';
 import { CURSED_REGIONS, GAME_MODES } from './game/constants';
 import { HorrorGameEngine } from './game/engine';
-import { MultiplayerClient, type MultiplayerStatus } from './game/multiplayer';
+import {
+  MultiplayerClient,
+  submitLeaderboardEntry,
+  type MultiplayerStatus,
+} from './game/multiplayer';
 import {
   craftSupplyWithCores,
   getRankForXp,
@@ -97,7 +101,8 @@ export default function App() {
   const [hospHud, setHospHud] = useState<LiveHudSnapshot | null>(null);
   const [brSummary, setBrSummary] = useState<BrMatchSummary | null>(null);
   const [hospSummary, setHospSummary] = useState<RunSummary | null>(null);
-  const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('not_configured');
+  const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
+  const [onlineCount, setOnlineCount] = useState<number>(0);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [loadState, setLoadState] = useState<{ active: boolean; pct: number; label: string }>({
     active: true,
@@ -105,6 +110,7 @@ export default function App() {
     label: 'Preparing Bangladesh world...',
   });
   const runSyncSigRef = useRef('');
+  const netSeqRef = useRef(0);
 
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
@@ -113,13 +119,67 @@ export default function App() {
     setIsTouchDevice(mq.matches || navigator.maxTouchPoints > 0);
   }, []);
 
-  // Track real WebSocket multiplayer client status (never faked)
+  // Connect to the built-in Node.js WebSocket multiplayer server (/ws)
   useEffect(() => {
     const client = new MultiplayerClient();
     mpClientRef.current = client;
-    const unsub = client.onStatus((st) => setMpStatus(st));
+    const unsubStatus = client.onStatus((st) => setMpStatus(st));
+    const unsubMsg = client.onMessage((msg) => {
+      if (msg.type === 'server:welcome') {
+        setOnlineCount(msg.onlinePlayers);
+        return;
+      }
+      const eng = brEngineRef.current;
+      if (!eng) return;
+      const myId = client.getLocalPlayerId();
+      if (msg.type === 'room:init') {
+        eng.clearRemotePlayers();
+        setOnlineCount(msg.players.length);
+        for (const p of msg.players) {
+          if (p.playerId !== myId) eng.syncRemotePlayer(p);
+        }
+      } else if (msg.type === 'state:delta') {
+        if (msg.removedIds) {
+          for (const rid of msg.removedIds) eng.removeRemotePlayer(rid);
+        }
+        for (const p of msg.players) {
+          if (p.playerId && p.playerId !== myId) {
+            eng.syncRemotePlayer({
+              playerId: p.playerId,
+              characterId: p.characterId,
+              x: p.x,
+              y: p.y,
+              z: p.z,
+              yaw: p.yaw,
+              hp: p.hp,
+              alive: p.alive,
+            });
+          }
+        }
+      } else if (msg.type === 'combat:fire' && msg.shooterId !== myId) {
+        eng.spawnRemoteTracer(msg.origin, msg.dir);
+      }
+    });
+    client.connect();
+
+    // Sync local player movement state to Node.js room at 10 Hz during gameplay
+    const syncId = window.setInterval(() => {
+      if (screenRef.current !== 'playing') return;
+      const eng = brEngineRef.current;
+      if (!eng || client.getStatus() !== 'connected') return;
+      const st = eng.getPlayerNetState();
+      netSeqRef.current += 1;
+      client.send({
+        type: 'input:move',
+        seq: netSeqRef.current,
+        ...st,
+      });
+    }, 100);
+
     return () => {
-      unsub();
+      window.clearInterval(syncId);
+      unsubStatus();
+      unsubMsg();
       client.disconnect();
       mpClientRef.current = null;
     };
@@ -158,6 +218,22 @@ export default function App() {
           setModal(null);
           setScreen('summary');
           engine.setScreen('summary');
+          mpClientRef.current?.send({ type: 'queue:leave' });
+          engine.clearRemotePlayers();
+          const chName = CHARACTER_MAP[saveRef.current.selectedCharacter]?.name ?? 'Survivor';
+          void submitLeaderboardEntry({
+            matchId: stats.matchId,
+            playerName: chName,
+            mode: stats.mode,
+            placement: stats.placement,
+            kills: stats.playerKills,
+            monsterKills: stats.monsterKills,
+            damageDealt: stats.damageDealt,
+            survivalSeconds: stats.survivalSeconds,
+            diamondExtracted: settled.summary.diamondRetained,
+            victory: stats.victory,
+            isOfflineBots: stats.isOfflineBots,
+          });
         },
         onPauseRequested: () => {
           if (modalRef.current) {
@@ -412,6 +488,29 @@ export default function App() {
     }
     setScreen('playing');
     brEngineRef.current?.startMatch(modeId);
+    const chId = saveRef.current.selectedCharacter;
+    const chName = CHARACTER_MAP[chId]?.name ?? 'Survivor';
+    const netMode =
+      modeId === 'br_duo'
+        ? 'duo'
+        : modeId === 'br_squad'
+          ? 'squad'
+          : modeId === 'ranked_survival'
+            ? 'ranked'
+            : modeId === 'ghost_hunt'
+              ? 'ghost_hunting'
+              : modeId === 'boss_survival'
+                ? 'boss_survival'
+                : modeId === 'training'
+                  ? 'training'
+                  : 'solo';
+    mpClientRef.current?.send({
+      type: 'queue:join',
+      mode: netMode,
+      roomId: `bd-${netMode}`,
+      playerName: chName,
+      characterId: chId,
+    });
   };
 
   const handleReturnToLobby = () => {
@@ -419,6 +518,8 @@ export default function App() {
     setBrSummary(null);
     setHospSummary(null);
     setScreen('menu');
+    mpClientRef.current?.send({ type: 'queue:leave' });
+    brEngineRef.current?.clearRemotePlayers();
     if (engineKind === 'hospital') {
       setEngineKind('br');
     } else {
@@ -534,7 +635,11 @@ export default function App() {
                 <span aria-hidden="true">·</span>
                 <span className="text-amber-300/90">{save.brStats.seasonTier}</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#cbd5e1]">Offline AI Mode (Bots)</span>
+                <span className={mpStatus === 'connected' ? 'text-emerald-300' : 'text-[#cbd5e1]'}>
+                  {mpStatus === 'connected'
+                    ? `Node.js Server Live${onlineCount > 0 ? ` (${onlineCount})` : ''} · AI Fill`
+                    : 'Offline AI Mode (Bots)'}
+                </span>
               </div>
             </div>
 

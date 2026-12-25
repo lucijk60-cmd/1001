@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { HorrorAudioEngine } from './audio';
 import {
   BD_DISTRICTS,
@@ -258,6 +262,25 @@ export class BattleRoyaleEngine {
   private zoneMesh: THREE.Mesh;
   private hemiLight: THREE.HemisphereLight;
   private sunKey: THREE.DirectionalLight;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private remotePlayers = new Map<
+    string,
+    {
+      rig: HumanoidRig;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      targetYaw: number;
+      hp: number;
+      alive: boolean;
+      speed: number;
+    }
+  >();
 
   private frameId = 0;
   private disposed = false;
@@ -436,15 +459,34 @@ export class BattleRoyaleEngine {
     this.scene.add(this.hemiLight);
     this.sunKey = new THREE.DirectionalLight(0xc8dcf5, 1.05);
     this.sunKey.position.set(55, 82, 48);
-    this.sunKey.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality === 'high';
+    this.sunKey.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality !== 'low';
     if (this.sunKey.castShadow) {
-      this.sunKey.shadow.mapSize.set(1024, 1024);
-      this.sunKey.shadow.camera.left = -95;
-      this.sunKey.shadow.camera.right = 95;
-      this.sunKey.shadow.camera.top = 95;
-      this.sunKey.shadow.camera.bottom = -95;
+      const smSize = this.settings.graphicsQuality === 'high' ? 2048 : 1024;
+      this.sunKey.shadow.mapSize.set(smSize, smSize);
+      this.sunKey.shadow.camera.left = -65;
+      this.sunKey.shadow.camera.right = 65;
+      this.sunKey.shadow.camera.top = 65;
+      this.sunKey.shadow.camera.bottom = -65;
+      this.sunKey.shadow.camera.near = 10;
+      this.sunKey.shadow.camera.far = 260;
+      this.sunKey.shadow.bias = -0.0005;
+      this.sunKey.shadow.normalBias = 0.025;
     }
     this.scene.add(this.sunKey);
+    this.scene.add(this.sunKey.target);
+
+    if (!this.isSoftwareGl) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
+        0.34,
+        0.42,
+        0.88
+      );
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
 
     this.waterSky = createWaterSkySystem(this.isSoftwareGl);
     this.scene.add(this.waterSky.skyMesh);
@@ -466,7 +508,8 @@ export class BattleRoyaleEngine {
 
     callbacks.onLoadProgress?.(92, 'Preparing Padma Riverside survivor base...');
 
-    this.lobby = buildBangladeshLobby();
+    const maxAniso = this.isSoftwareGl ? 1 : this.renderer.capabilities.getMaxAnisotropy();
+    this.lobby = buildBangladeshLobby(maxAniso);
     this.scene.add(this.lobby.group);
 
     // Towering translucent Cursed Zone storm wall
@@ -574,6 +617,103 @@ export class BattleRoyaleEngine {
 
   private applyDayNight(mode: GameSettings['dayNightMode']): void {
     this.waterSky.setMood(mode, this.scene, this.hemiLight, this.sunKey);
+    const expMap: Record<GameSettings['dayNightMode'], number> = {
+      day: 1.02,
+      foggy_dawn: 1.08,
+      dusk: 1.14,
+      night: 1.24,
+      storm: 1.18,
+    };
+    this.renderer.toneMappingExposure = expMap[mode] ?? 1.15;
+    if (this.bloomPass) {
+      this.bloomPass.strength = mode === 'day' ? 0.18 : mode === 'storm' ? 0.42 : 0.34;
+    }
+  }
+
+  public syncRemotePlayer(snap: {
+    playerId: string;
+    characterId?: string;
+    x?: number;
+    y?: number;
+    z?: number;
+    yaw?: number;
+    hp?: number;
+    alive?: boolean;
+  }): void {
+    if (!snap.playerId) return;
+    let entry = this.remotePlayers.get(snap.playerId);
+    if (!entry) {
+      const ch = CHARACTER_MAP[(snap.characterId as keyof typeof CHARACTER_MAP) ?? 'vex'] ?? CHARACTER_MAP.vex;
+      const rig = buildHumanoidRig(ch, this.mats.contactShadow, DEFAULT_OUTFIT);
+      const sx = snap.x ?? 0;
+      const sy = snap.y ?? getWalkableHeightAt(sx, snap.z ?? 0);
+      const sz = snap.z ?? 0;
+      rig.root.position.set(sx, sy, sz);
+      rig.root.visible = this.screen === 'playing' && (snap.alive ?? true);
+      this.scene.add(rig.root);
+      entry = {
+        rig,
+        x: sx,
+        y: sy,
+        z: sz,
+        yaw: snap.yaw ?? 0,
+        targetX: sx,
+        targetY: sy,
+        targetZ: sz,
+        targetYaw: snap.yaw ?? 0,
+        hp: snap.hp ?? 100,
+        alive: snap.alive ?? true,
+        speed: 0,
+      };
+      this.remotePlayers.set(snap.playerId, entry);
+      return;
+    }
+    if (typeof snap.x === 'number') entry.targetX = snap.x;
+    if (typeof snap.y === 'number') entry.targetY = snap.y;
+    if (typeof snap.z === 'number') entry.targetZ = snap.z;
+    if (typeof snap.yaw === 'number') entry.targetYaw = snap.yaw;
+    if (typeof snap.hp === 'number') entry.hp = snap.hp;
+    if (typeof snap.alive === 'boolean') entry.alive = snap.alive;
+  }
+
+  public removeRemotePlayer(playerId: string): void {
+    const entry = this.remotePlayers.get(playerId);
+    if (!entry) return;
+    this.scene.remove(entry.rig.root);
+    disposeObjectTree(entry.rig.root, this.sharedMaterials);
+    this.remotePlayers.delete(playerId);
+  }
+
+  public clearRemotePlayers(): void {
+    for (const id of Array.from(this.remotePlayers.keys())) {
+      this.removeRemotePlayer(id);
+    }
+  }
+
+  public spawnRemoteTracer(origin: [number, number, number], dir: [number, number, number]): void {
+    if (this.screen !== 'playing') return;
+    const from = new THREE.Vector3(origin[0], origin[1], origin[2]);
+    const to = from.clone().add(new THREE.Vector3(dir[0], dir[1], dir[2]).multiplyScalar(42));
+    const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
+    const mat = new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    this.tracers.push({ line, ttl: 0.14, maxTtl: 0.14 });
+  }
+
+  public getPlayerNetState() {
+    const slot = this.weaponSlots[this.activeSlot];
+    return {
+      x: Number(this.px.toFixed(2)),
+      y: Number(this.py.toFixed(2)),
+      z: Number(this.pz.toFixed(2)),
+      yaw: Number(this.camYaw.toFixed(3)),
+      crouch: this.crouching,
+      sprint: this.sprinting,
+      ads: this.aiming,
+      hp: Math.round(this.health),
+      weaponId: slot?.weaponId ?? 'm4_spector',
+    };
   }
 
   private applyPlayerCharacterVisuals(save: SaveData): void {
@@ -1582,6 +1722,10 @@ export class BattleRoyaleEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.applyPixelRatio(this.settings.graphicsQuality);
+    if (this.composer) {
+      this.composer.setSize(w, h);
+      this.bloomPass?.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+    }
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -1668,10 +1812,34 @@ export class BattleRoyaleEngine {
     this.toastTimer = 3.0;
   }
 
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed || this.hiddenPaused) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
   private scheduleNextFrame(): void {
     if (this.disposed || this.hiddenPaused) return;
     if (this.isSoftwareGl) {
-      this.frameId = window.setTimeout(() => this.tick(), 65);
+      this.afterDraw(() => this.tick());
     } else {
       this.frameId = requestAnimationFrame(() => this.tick());
     }
@@ -1686,11 +1854,50 @@ export class BattleRoyaleEngine {
 
     if (this.screen === 'playing' && !this.matchEnded) {
       this.updatePlaying(dt, elapsed);
+      // Track tight shadow camera frustum around player for crisp dynamic 3D shadows
+      if (this.sunKey.castShadow) {
+        const sDir = this.waterSky.sunDir;
+        this.sunKey.position.set(this.px + sDir.x * 110, sDir.y * 110, this.pz + sDir.z * 110);
+        this.sunKey.target.position.set(this.px, 0, this.pz);
+      }
+      // Smoothly interpolate live remote multiplayer survivor avatars
+      for (const rp of this.remotePlayers.values()) {
+        const prevX = rp.x;
+        const prevZ = rp.z;
+        const k = 1 - Math.exp(-12 * dt);
+        rp.x += (rp.targetX - rp.x) * k;
+        rp.y += (rp.targetY - rp.y) * k;
+        rp.z += (rp.targetZ - rp.z) * k;
+        rp.yaw += Math.atan2(Math.sin(rp.targetYaw - rp.yaw), Math.cos(rp.targetYaw - rp.yaw)) * k;
+        rp.speed = Math.hypot(rp.x - prevX, rp.z - prevZ) / Math.max(dt, 0.001);
+        rp.rig.root.position.set(rp.x, rp.y, rp.z);
+        rp.rig.root.rotation.y = rp.yaw;
+        rp.rig.root.visible = rp.alive;
+        updateHumanoidAnimation(rp.rig, {
+          dt,
+          elapsed,
+          speed: rp.speed,
+          sprinting: rp.speed > 5.2,
+          crouching: false,
+          grounded: true,
+          aiming: false,
+          swimming: rp.y < -0.15,
+          reloading: false,
+          healing: false,
+          dead: !rp.alive,
+          pitch: 0,
+        });
+      }
     } else {
       this.updateLobbyCamera(dt, elapsed);
+      for (const rp of this.remotePlayers.values()) rp.rig.root.visible = false;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && !this.isSoftwareGl && this.settings.graphicsQuality !== 'low') {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     this.hudTimer += dt;
     if (this.hudTimer >= 0.09 && this.screen === 'playing') {
@@ -2539,10 +2746,12 @@ export class BattleRoyaleEngine {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredB);
 
     this.clearDynamicEntities();
+    this.clearRemotePlayers();
     disposeObjectTree(this.playerRig.root, this.sharedMaterials);
     this.world.dispose();
     this.lobby.dispose();
     this.waterSky.dispose();
+    this.composer?.dispose();
     this.zoneMesh.geometry.dispose();
     (this.zoneMesh.material as THREE.Material).dispose();
     this.muzzleFlashMesh.geometry.dispose();

@@ -1,6 +1,13 @@
-import React from 'react';
-import { Server, X } from 'lucide-react';
-import { MULTIPLAYER_SPEC_SUMMARY, type MultiplayerStatus } from '../game/multiplayer';
+import React, { useEffect, useState } from 'react';
+import { RefreshCw, Server, Trophy, Users, X } from 'lucide-react';
+import {
+  fetchLeaderboard,
+  fetchServerHealth,
+  MULTIPLAYER_SPEC_SUMMARY,
+  type LeaderboardEntryDTO,
+  type MultiplayerStatus,
+  type ServerHealthInfo,
+} from '../game/multiplayer';
 
 interface MultiplayerModalProps {
   status: MultiplayerStatus;
@@ -15,16 +22,37 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   onClose,
   onRetryConnect,
 }) => {
+  const [health, setHealth] = useState<ServerHealthInfo | null>(null);
+  const [entries, setEntries] = useState<LeaderboardEntryDTO[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const refreshData = async () => {
+    setLoading(true);
+    const [h, lb] = await Promise.all([fetchServerHealth(), fetchLeaderboard()]);
+    setHealth(h);
+    setEntries(lb);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    void refreshData();
+  }, []);
+
   const statusLabel =
     status === 'connected'
-      ? 'Connected to Authoritative Server'
+      ? 'Connected to Live Node.js Server'
       : status === 'connecting'
-        ? 'Connecting...'
+        ? 'Connecting to Node.js Server...'
         : status === 'error'
           ? 'Connection Error — Fallback to Offline AI'
           : status === 'disconnected'
-            ? 'Server Configured (Disconnected)'
+            ? 'Disconnected (Retrying)'
             : 'Not Configured — Running Offline AI (Bots)';
+
+  const badgeClass =
+    status === 'connected'
+      ? 'border-emerald-400/40 bg-[#0b1a14] text-emerald-300'
+      : 'border-amber-400/35 bg-[#171209] text-amber-300';
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6">
@@ -33,70 +61,152 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           <div className="flex items-center gap-2.5">
             <Server className="h-4 w-4 text-[#cbd5e1]" />
             <h2 className="font-display text-lg font-semibold tracking-wide text-white">
-              Online Multiplayer Status
+              Node.js Multiplayer Server &amp; Leaderboard
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close multiplayer panel"
-            className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshData()}
+              aria-label="Refresh server status"
+              className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close multiplayer panel"
+              className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="horror-scroll flex-1 space-y-4 p-5 text-xs text-[#cbd5e1]">
-          <div className="border border-amber-400/35 bg-[#171209] p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-              Current Matchmaking Mode
+          <div className={`border p-4 ${badgeClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
+                  Live Server Status
+                </div>
+                <div className="mt-1 font-display text-base font-semibold text-white">
+                  {statusLabel}
+                </div>
+              </div>
+              {health && (
+                <div className="flex items-center gap-3 font-mono-num text-[11px] text-[#e2e8f0]">
+                  <span className="flex items-center gap-1 border border-white/15 bg-black/30 px-2 py-1">
+                    <Users className="h-3.5 w-3.5 text-emerald-300" />
+                    {health.onlinePlayers} Online
+                  </span>
+                  <span className="border border-white/15 bg-black/30 px-2 py-1">
+                    {health.roomCount} Rooms
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="mt-1 font-display text-base font-semibold text-white">
-              {statusLabel}
-            </div>
-            <p className="mt-1.5 leading-relaxed text-[#d6c9ae]">
-              Offline bots are clearly labeled as AI combatants in every match and result screen.
-              Real 50-player human matchmaking requires deploying a dedicated WebSocket game server
-              and setting <code className="bg-black/40 px-1 text-amber-200">{MULTIPLAYER_SPEC_SUMMARY.envVar}</code>.
-            </p>
-            {serverUrl && (
-              <div className="mt-2 font-mono-num text-[11px] text-[#e2e8f0]">
-                Endpoint: {serverUrl}
+
+            {health && (
+              <div className="mt-2 font-mono-num text-[11px] text-[#cbd5e1]">
+                Runtime: {health.runtime} &nbsp;|&nbsp; Uptime: {health.uptimeSeconds}s
               </div>
             )}
-            {status !== 'not_configured' && onRetryConnect && (
+            {serverUrl && (
+              <div className="mt-1 font-mono-num text-[11px] text-[#94a3b8]">
+                WebSocket: {serverUrl}
+              </div>
+            )}
+            <p className="mt-2 leading-relaxed text-[#d6c9ae]">
+              Human survivors connected to the same room sync live in 3D via the Node.js WebSocket
+              server, while remaining match slots are filled with labeled AI combatants.
+            </p>
+            {status !== 'connected' && onRetryConnect && (
               <button
                 type="button"
                 onClick={onRetryConnect}
                 className="mt-3 border border-amber-300/60 bg-amber-950/60 px-3 py-1.5 font-semibold text-amber-200 hover:bg-amber-900/60"
               >
-                Retry Connection
+                Reconnect Now
               </button>
             )}
           </div>
 
-          <div className="border border-white/10 bg-[#0e1218] p-4 space-y-2">
-            <div className="font-semibold text-white">Prepared Protocol Architecture</div>
-            <div className="grid gap-2 text-[#94a3b8]">
+          {health && health.rooms.length > 0 && (
+            <div className="border border-white/10 bg-[#0e1218] p-4">
+              <div className="mb-2 font-semibold text-white">Active Rooms</div>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {health.rooms.map((r) => (
+                  <div
+                    key={r.roomId}
+                    className="flex items-center justify-between border border-white/10 bg-black/30 px-3 py-1.5 font-mono-num text-[11px]"
+                  >
+                    <span className="text-white">{r.roomId}</span>
+                    <span className="text-emerald-300">
+                      {r.players}/{r.maxPlayers}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="border border-white/10 bg-[#0e1218] p-4">
+            <div className="mb-2 flex items-center gap-1.5 font-semibold text-white">
+              <Trophy className="h-3.5 w-3.5 text-amber-300" />
+              Bangladesh Server Leaderboard
+            </div>
+            {entries.length === 0 ? (
+              <div className="py-3 text-[#7c8798]">
+                {loading ? 'Loading records...' : 'No matches recorded yet. Play a match to post your score.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left font-mono-num text-[11px]">
+                  <thead className="border-b border-white/10 text-[#7c8798]">
+                    <tr>
+                      <th className="py-1.5 pr-2">#</th>
+                      <th className="py-1.5 pr-2">Survivor</th>
+                      <th className="py-1.5 pr-2">Mode</th>
+                      <th className="py-1.5 pr-2">Rank</th>
+                      <th className="py-1.5 pr-2">Kills</th>
+                      <th className="py-1.5 text-right">Diamond</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {entries.slice(0, 12).map((e, idx) => (
+                      <tr key={e.matchId} className="border-b border-white/5 text-[#cbd5e1]">
+                        <td className="py-1.5 pr-2 text-[#7c8798]">{idx + 1}</td>
+                        <td className="py-1.5 pr-2 font-sans text-white">{e.playerName}</td>
+                        <td className="py-1.5 pr-2 uppercase text-[#94a3b8]">{e.mode}</td>
+                        <td className={`py-1.5 pr-2 ${e.victory ? 'text-emerald-300' : ''}`}>
+                          #{e.placement}
+                        </td>
+                        <td className="py-1.5 pr-2">{e.kills}</td>
+                        <td className="py-1.5 text-right text-cyan-300">{e.diamondExtracted}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="border border-white/10 bg-[#0e1218] p-4 space-y-1.5">
+            <div className="font-semibold text-white">Node.js Architecture</div>
+            <div className="grid gap-1 text-[#94a3b8]">
               <div>
                 <span className="text-[#e2e8f0]">Transport:</span> {MULTIPLAYER_SPEC_SUMMARY.transport}
               </div>
               <div>
-                <span className="text-[#e2e8f0]">Authority:</span> {MULTIPLAYER_SPEC_SUMMARY.authority}
+                <span className="text-[#e2e8f0]">Validation:</span> {MULTIPLAYER_SPEC_SUMMARY.authority}
               </div>
               <div>
-                <span className="text-[#e2e8f0]">Tick Rate:</span> {MULTIPLAYER_SPEC_SUMMARY.tickRate}
-              </div>
-              <div>
-                <span className="text-[#e2e8f0]">Squad Sync:</span> {MULTIPLAYER_SPEC_SUMMARY.squadSupport}
+                <span className="text-[#e2e8f0]">Sync:</span> {MULTIPLAYER_SPEC_SUMMARY.tickRate}
               </div>
             </div>
           </div>
-
-          <p className="text-[11px] text-[#7c8798]">
-            You can play Solo, Duo, Squad, Ranked Survival, Ghost Hunting, Boss Survival, Training
-            Ground, and Chapter 1 Hospital Extraction right now using offline AI teammates and rivals.
-          </p>
         </div>
       </div>
     </div>

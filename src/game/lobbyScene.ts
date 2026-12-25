@@ -13,7 +13,7 @@ export interface BangladeshLobbyRig {
  * Padma River and a distant steel-truss Padma Bridge silhouette.
  * No dark hospital corridor — clean daylight/mood-lit tactical showcase environment.
  */
-export function buildBangladeshLobby(): BangladeshLobbyRig {
+export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(obj: T): T => {
@@ -21,33 +21,165 @@ export function buildBangladeshLobby(): BangladeshLobbyRig {
     return obj;
   };
 
+  // Procedural Canvas PBR texture builders (zero external 404s!)
+  const makeTex = (size: number, draw: (ctx: CanvasRenderingContext2D, s: number) => void, srgb = true, rx = 1, ry = 1) => {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    draw(ctx, size);
+    const t = track(new THREE.CanvasTexture(c));
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.anisotropy = Math.min(8, Math.max(1, maxAniso));
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return t;
+  };
+
+  const asphaltColor = makeTex(512, (ctx, s) => {
+    ctx.fillStyle = '#252a30';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 6500; i++) {
+      const g = 28 + Math.floor(Math.random() * 28);
+      ctx.fillStyle = `rgba(${g},${g + 2},${g + 5},0.32)`;
+      ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    // Subtle weathered puddle patches
+    for (let i = 0; i < 7; i++) {
+      const px = Math.random() * s, py = Math.random() * s, r = 34 + Math.random() * 68;
+      const grd = ctx.createRadialGradient(px, py, 6, px, py, r);
+      grd.addColorStop(0, 'rgba(14,18,22,0.55)');
+      grd.addColorStop(1, 'rgba(14,18,22,0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }, true, 2, 2);
+
+  const asphaltRough = makeTex(512, (ctx, s) => {
+    ctx.fillStyle = '#d4d4d4';
+    ctx.fillRect(0, 0, s, s);
+    // Wet glossy puddles (darker roughness = shinier reflection)
+    for (let i = 0; i < 7; i++) {
+      const px = Math.random() * s, py = Math.random() * s, r = 38 + Math.random() * 66;
+      const grd = ctx.createRadialGradient(px, py, 6, px, py, r);
+      grd.addColorStop(0, 'rgba(28,28,28,0.92)');
+      grd.addColorStop(0.65, 'rgba(70,70,70,0.5)');
+      grd.addColorStop(1, 'rgba(212,212,212,0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }, false, 2, 2);
+
+  const brickColor = makeTex(256, (ctx, s) => {
+    ctx.fillStyle = '#473c35';
+    ctx.fillRect(0, 0, s, s);
+    const rows = 8, cols = 4, bh = s / rows, bw = s / cols;
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * (bw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const j = Math.floor(Math.random() * 24 - 12);
+        ctx.fillStyle = `rgb(${128 + j},${68 + Math.floor(j * 0.6)},${52 + Math.floor(j * 0.5)})`;
+        ctx.fillRect(c * bw + off + 2, r * bh + 2, bw - 4, bh - 4);
+      }
+    }
+  }, true, 2, 1.5);
+
+  const brickBump = makeTex(256, (ctx, s) => {
+    ctx.fillStyle = '#222';
+    ctx.fillRect(0, 0, s, s);
+    const rows = 8, cols = 4, bh = s / rows, bw = s / cols;
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * (bw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        ctx.fillStyle = '#ddd';
+        ctx.fillRect(c * bw + off + 2, r * bh + 2, bw - 4, bh - 4);
+      }
+    }
+  }, false, 2, 1.5);
+
+  const tinBump = makeTex(256, (ctx, s) => {
+    for (let x = 0; x < s; x++) {
+      const v = Math.floor(128 + Math.sin((x / s) * Math.PI * 24) * 115);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, 0, 1, s);
+    }
+  }, false, 2, 1);
+
+  const woodColor = makeTex(256, (ctx, s) => {
+    ctx.fillStyle = '#5a402c';
+    ctx.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 32) {
+      const j = Math.floor(Math.random() * 18 - 9);
+      ctx.fillStyle = `rgb(${90 + j},${64 + j},${44 + j})`;
+      ctx.fillRect(0, y + 1, s, 30);
+      ctx.fillStyle = 'rgba(20,12,6,0.55)';
+      ctx.fillRect(0, y, s, 2);
+      for (let k = 0; k < 28; k++) {
+        ctx.fillStyle = `rgba(38,24,14,${0.12 + Math.random() * 0.16})`;
+        ctx.fillRect(0, y + Math.random() * 30, s, 1);
+      }
+    }
+  }, true, 1, 2);
+
+  const grassColor = makeTex(512, (ctx, s) => {
+    ctx.fillStyle = '#2d4d2a';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 4800; i++) {
+      const g = 62 + Math.floor(Math.random() * 38);
+      ctx.fillStyle = `rgba(${34 + Math.floor(Math.random() * 20)},${g},${28 + Math.floor(Math.random() * 18)},0.45)`;
+      ctx.fillRect(Math.random() * s, Math.random() * s, 3 + Math.random() * 5, 2 + Math.random() * 4);
+    }
+  }, true, 4, 4);
+
+  const sandColor = makeTex(256, (ctx, s) => {
+    ctx.fillStyle = '#8f7d60';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 3200; i++) {
+      const j = Math.floor(Math.random() * 30 - 15);
+      ctx.fillStyle = `rgba(${145 + j},${126 + j},${96 + j},0.42)`;
+      ctx.fillRect(Math.random() * s, Math.random() * s, 3, 2);
+    }
+  }, true, 5, 2);
+
+  // Soft radial contact shadow decal texture
+  const shadowTex = makeTex(128, (ctx, s) => {
+    const grd = ctx.createRadialGradient(s / 2, s / 2, 4, s / 2, s / 2, s / 2);
+    grd.addColorStop(0, 'rgba(0,0,0,0.62)');
+    grd.addColorStop(0.55, 'rgba(0,0,0,0.28)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, s, s);
+  }, true, 1, 1);
+  const contactMat = track(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+
   // Dais sits at (0, 0, 0) so the live customized survivor stands cleanly on Y = 0.24
   const daisTopY = 0.24;
   const daisCenter = new THREE.Vector3(0, daisTopY, 0);
 
   // Shared PBR Materials
-  const concreteMat = track(new THREE.MeshStandardMaterial({ color: 0x5c6368, roughness: 0.9, metalness: 0.05 }));
-  const darkConcreteMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4045, roughness: 0.92, metalness: 0.05 }));
-  const asphaltMat = track(new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.88, metalness: 0.06 }));
-  const grassMat = track(new THREE.MeshStandardMaterial({ color: 0x365b32, roughness: 0.95, metalness: 0.02 }));
-  const sandMat = track(new THREE.MeshStandardMaterial({ color: 0x9b8868, roughness: 0.95, metalness: 0.02 }));
-  const rustSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x5a4a3f, roughness: 0.72, metalness: 0.6 }));
-  const bridgeSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x8d979f, roughness: 0.55, metalness: 0.68 }));
-  const tinRoofMat = track(new THREE.MeshStandardMaterial({ color: 0x45606e, roughness: 0.62, metalness: 0.55 }));
-  const brickMat = track(new THREE.MeshStandardMaterial({ color: 0x7c4536, roughness: 0.92, metalness: 0.04 }));
-  const woodMat = track(new THREE.MeshStandardMaterial({ color: 0x5a402c, roughness: 0.9, metalness: 0.02 }));
-  const sandbagMat = track(new THREE.MeshStandardMaterial({ color: 0x8a7d60, roughness: 0.96, metalness: 0.02 }));
+  const concreteMat = track(new THREE.MeshStandardMaterial({ color: 0x62696f, map: asphaltColor, roughness: 0.78, metalness: 0.08 }));
+  const darkConcreteMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4045, map: asphaltColor, roughness: 0.86, metalness: 0.06 }));
+  const asphaltMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: asphaltColor, roughnessMap: asphaltRough, roughness: 0.9, metalness: 0.14 }));
+  const grassMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: grassColor, roughness: 0.94, metalness: 0.02 }));
+  const sandMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: sandColor, roughness: 0.95, metalness: 0.02 }));
+  const rustSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x5c4b40, roughness: 0.62, metalness: 0.68 }));
+  const bridgeSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x8f9aa3, roughness: 0.44, metalness: 0.78 }));
+  const tinRoofMat = track(new THREE.MeshStandardMaterial({ color: 0x4b6878, bumpMap: tinBump, bumpScale: 0.08, roughness: 0.48, metalness: 0.65 }));
+  const brickMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: brickColor, bumpMap: brickBump, bumpScale: 0.06, roughness: 0.92, metalness: 0.04 }));
+  const woodMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: woodColor, roughness: 0.86, metalness: 0.02 }));
+  const sandbagMat = track(new THREE.MeshStandardMaterial({ color: 0x8a7d60, map: sandColor, roughness: 0.96, metalness: 0.02 }));
   const barkMat = track(new THREE.MeshStandardMaterial({ color: 0x544333, roughness: 0.94, metalness: 0.02 }));
-  const palmLeafMat = track(new THREE.MeshStandardMaterial({ color: 0x2e6431, roughness: 0.74, metalness: 0.02, side: THREE.DoubleSide }));
-  const canopyMat = track(new THREE.MeshStandardMaterial({ color: 0x26542c, roughness: 0.8, metalness: 0.02 }));
-  const yellowPaint = track(new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.78, metalness: 0.05 }));
-  const glassTint = track(new THREE.MeshPhysicalMaterial({ color: 0x1e2c36, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.78 }));
-  const suvBodyMat = track(new THREE.MeshStandardMaterial({ color: 0x2f3b32, roughness: 0.58, metalness: 0.35 }));
-  const tireMat = track(new THREE.MeshStandardMaterial({ color: 0x1b1d1f, roughness: 0.94, metalness: 0.05 }));
-  const rimMat = track(new THREE.MeshStandardMaterial({ color: 0x889096, roughness: 0.36, metalness: 0.82 }));
-  const headlightMat = track(new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe4a0, emissiveIntensity: 1.6 }));
-  const beaconMat = track(new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff2218, emissiveIntensity: 1.8 }));
-  const fireMat = track(new THREE.MeshBasicMaterial({ color: 0xff922b }));
+  const palmLeafMat = track(new THREE.MeshStandardMaterial({ color: 0x2e6632, roughness: 0.7, metalness: 0.04, side: THREE.DoubleSide }));
+  const canopyMat = track(new THREE.MeshStandardMaterial({ color: 0x24522a, roughness: 0.78, metalness: 0.02 }));
+  const yellowPaint = track(new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.68, metalness: 0.12 }));
+  const glassTint = track(new THREE.MeshPhysicalMaterial({ color: 0x16242f, roughness: 0.08, metalness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.06, transparent: true, opacity: 0.82 }));
+  const suvBodyMat = track(new THREE.MeshPhysicalMaterial({ color: 0x2d3a30, roughness: 0.42, metalness: 0.42, clearcoat: 0.65, clearcoatRoughness: 0.28 }));
+  const tireMat = track(new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.95, metalness: 0.04 }));
+  const rimMat = track(new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.24, metalness: 0.9 }));
+  const headlightMat = track(new THREE.MeshStandardMaterial({ color: 0xfff7e0, emissive: 0xffe4a0, emissiveIntensity: 2.2 }));
+  const beaconMat = track(new THREE.MeshStandardMaterial({ color: 0xff4238, emissive: 0xff2218, emissiveIntensity: 2.4 }));
+  const fireMat = track(new THREE.MeshBasicMaterial({ color: 0xffa03b }));
 
   // === 1. RIVERSIDE OUTPOST GROUND & BANK (Y = 0.0 sloping into river at -Z) ===
   const compoundGround = new THREE.Mesh(track(new THREE.CylinderGeometry(20, 26, 1.4, 32)), grassMat);
@@ -399,14 +531,58 @@ export function buildBangladeshLobby(): BangladeshLobbyRig {
     group.add(tr, cr);
   });
 
-  // Gentle warm key/fill boost dedicated to the showcase dais so survivor reads clearly at night/dusk
-  const daisKey = new THREE.SpotLight(0xfff1dc, 22, 18, 0.62, 0.65, 1.2);
-  daisKey.position.set(2.8, 5.2, 4.4);
+  // Contact grounding discs beneath dais, SUV, shack, and barrel
+  const addShadowDisc = (x: number, y: number, z: number, sx: number, sz: number, rot = 0) => {
+    const d = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1)), contactMat);
+    d.rotation.x = -Math.PI / 2;
+    d.rotation.z = rot;
+    d.scale.set(sx, sz, 1);
+    d.position.set(x, y, z);
+    group.add(d);
+  };
+  addShadowDisc(0, 0.055, 0, 6.2, 6.2);
+  addShadowDisc(-5.2, 0.06, -2.6, 3.6, 5.9, -0.62);
+  addShadowDisc(7.6, 0.055, 4.2, 6.0, 5.1, 0.78);
+  addShadowDisc(2.9, 0.055, 2.3, 1.5, 1.5);
+
+  // Rising glowing campfire embers (real depth & motion)
+  const emberCount = 28;
+  const emberArr = new Float32Array(emberCount * 3);
+  const emberSpeeds = new Float32Array(emberCount);
+  for (let i = 0; i < emberCount; i++) {
+    emberArr[i * 3] = 2.9 + (Math.random() - 0.5) * 0.45;
+    emberArr[i * 3 + 1] = 0.95 + Math.random() * 2.8;
+    emberArr[i * 3 + 2] = 2.3 + (Math.random() - 0.5) * 0.45;
+    emberSpeeds[i] = 0.65 + Math.random() * 0.95;
+  }
+  const emberGeo = track(new THREE.BufferGeometry());
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberArr, 3));
+  const emberMat = track(new THREE.PointsMaterial({ color: 0xffb347, size: 0.1, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const embers = new THREE.Points(emberGeo, emberMat);
+  group.add(embers);
+
+  // Subtle drifting mist layer skimming above the Padma River
+  const mistCount = 44;
+  const mistArr = new Float32Array(mistCount * 3);
+  for (let i = 0; i < mistCount; i++) {
+    mistArr[i * 3] = (Math.random() - 0.5) * 84;
+    mistArr[i * 3 + 1] = 0.8 + Math.random() * 3.2;
+    mistArr[i * 3 + 2] = -24 - Math.random() * 52;
+  }
+  const mistGeo = track(new THREE.BufferGeometry());
+  mistGeo.setAttribute('position', new THREE.BufferAttribute(mistArr, 3));
+  const mistMat = track(new THREE.PointsMaterial({ color: 0xbcd4e6, size: 7.5, map: shadowTex, transparent: true, opacity: 0.08, depthWrite: false }));
+  const mistPoints = new THREE.Points(mistGeo, mistMat);
+  group.add(mistPoints);
+
+  // Crisp 3-point warm/cool studio showcase rig on survivor dais
+  const daisKey = new THREE.SpotLight(0xfff1dc, 28, 20, 0.58, 0.6, 1.15);
+  daisKey.position.set(2.9, 5.4, 4.4);
   daisKey.target.position.set(0, 1.0, 0);
   group.add(daisKey, daisKey.target);
 
-  const daisRim = new THREE.PointLight(0x6bb8d9, 7, 10, 1.6);
-  daisRim.position.set(-2.2, 2.5, -2.5);
+  const daisRim = new THREE.PointLight(0x6bb8d9, 10, 12, 1.5);
+  daisRim.position.set(-2.3, 2.7, -2.6);
   group.add(daisRim);
 
   const baseFlagPos = flagGeo.attributes.position.array.slice() as Float32Array;
@@ -414,12 +590,30 @@ export function buildBangladeshLobby(): BangladeshLobbyRig {
   const update = (elapsed: number) => {
     // Flicker campfire
     const f = 0.85 + Math.sin(elapsed * 14.5) * 0.12 + Math.cos(elapsed * 23.1) * 0.08;
-    fireLight.intensity = 14 * f;
+    fireLight.intensity = 16 * f;
     flame.scale.set(0.9 + f * 0.18, 0.8 + f * 0.35, 0.9 + f * 0.18);
 
+    // Float embers upward with gentle swirl
+    const ePos = emberGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < emberCount; i++) {
+      let ey = ePos.getY(i) + 0.014 * emberSpeeds[i];
+      if (ey > 4.2) {
+        ey = 0.95;
+        ePos.setX(i, 2.9 + (Math.random() - 0.5) * 0.42);
+        ePos.setZ(i, 2.3 + (Math.random() - 0.5) * 0.42);
+      } else {
+        ePos.setX(i, ePos.getX(i) + Math.sin(elapsed * 2.5 + i) * 0.0025);
+      }
+      ePos.setY(i, ey);
+    }
+    ePos.needsUpdate = true;
+
+    // Slowly drift river mist across Padma River
+    mistPoints.position.x = Math.sin(elapsed * 0.08) * 6.0;
+
     // Pulse radio tower warning beacon
-    const pulse = Math.sin(elapsed * 3.1) > 0.35 ? 1.8 : 0.25;
-    beaconLight.intensity = 8 * pulse;
+    const pulse = Math.sin(elapsed * 3.1) > 0.35 ? 2.4 : 0.25;
+    beaconLight.intensity = 9 * pulse;
     beaconMat.emissiveIntensity = pulse;
 
     // Gentle boat bob on Padma River
