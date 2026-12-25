@@ -1,0 +1,6 @@
+{
+  "name": "DON'T LOOK BEHIND",
+  "description": "A 3D psychological survival horror extraction game set inside cursed regions, beginning with Chapter 1: The Abandoned Hospital.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
