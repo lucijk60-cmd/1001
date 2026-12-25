@@ -2,25 +2,37 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Backpack,
+  Crosshair,
   Download,
   Globe,
   Info,
   Play,
-  RotateCcw,
+  Server,
   Settings,
   Shield,
+  Skull,
   TrendingUp,
+  Users,
+  X,
 } from 'lucide-react';
+import { BrMapModal } from './components/BrMapModal';
 import { CharacterModal } from './components/CharacterModal';
 import { CreditsModal } from './components/CreditsModal';
 import { GameHud } from './components/GameHud';
 import { InventoryModal } from './components/InventoryModal';
+import { LoadoutModal } from './components/LoadoutModal';
 import { MapModal } from './components/MapModal';
+import { MatchSummaryModal } from './components/MatchSummaryModal';
+import { MultiplayerModal } from './components/MultiplayerModal';
 import { RunSummaryModal } from './components/RunSummaryModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ShooterHud } from './components/ShooterHud';
 import { TouchControls } from './components/TouchControls';
-import { CURSED_REGIONS } from './game/constants';
+import { BattleRoyaleEngine } from './game/brEngine';
+import { CHARACTER_MAP } from './game/characters';
+import { CURSED_REGIONS, GAME_MODES } from './game/constants';
 import { HorrorGameEngine } from './game/engine';
+import { MultiplayerClient, type MultiplayerStatus } from './game/multiplayer';
 import {
   craftSupplyWithCores,
   getRankForXp,
@@ -28,14 +40,23 @@ import {
   persistSave,
   purchaseUpgrade,
   resetSave,
+  selectCharacter,
+  selectMode,
+  settleBrMatch,
   settleRun,
   startNewActiveRun,
+  unlockCharacter,
+  updateOutfit,
   updateSettings,
 } from './game/saveSystem';
 import type {
+  BrHudSnapshot,
+  BrMatchSummary,
+  CharacterId,
+  CharacterOutfit,
+  GameModeId,
   GameScreen,
   GameSettings,
-  ItemId,
   LiveHudSnapshot,
   ModalPanel,
   RunSummary,
@@ -55,12 +76,15 @@ function pickDiamondSpawn(): { roomId: string; baseValue: number } {
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
-  const engineRef = useRef<HorrorGameEngine | null>(null);
+  const brEngineRef = useRef<BattleRoyaleEngine | null>(null);
+  const hospitalEngineRef = useRef<HorrorGameEngine | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
 
   const [save, setSave] = useState<SaveData>(() => loadSave());
   const saveRef = useRef<SaveData>(save);
   saveRef.current = save;
 
+  const [engineKind, setEngineKind] = useState<'br' | 'hospital'>('br');
   const [screen, setScreen] = useState<GameScreen>('menu');
   const screenRef = useRef<GameScreen>(screen);
   screenRef.current = screen;
@@ -69,9 +93,17 @@ export default function App() {
   const modalRef = useRef<ModalPanel>(modal);
   modalRef.current = modal;
 
-  const [hud, setHud] = useState<LiveHudSnapshot | null>(null);
-  const [summary, setSummary] = useState<RunSummary | null>(null);
+  const [brHud, setBrHud] = useState<BrHudSnapshot | null>(null);
+  const [hospHud, setHospHud] = useState<LiveHudSnapshot | null>(null);
+  const [brSummary, setBrSummary] = useState<BrMatchSummary | null>(null);
+  const [hospSummary, setHospSummary] = useState<RunSummary | null>(null);
+  const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('not_configured');
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [loadState, setLoadState] = useState<{ active: boolean; pct: number; label: string }>({
+    active: true,
+    pct: 0,
+    label: 'Preparing Bangladesh world...',
+  });
   const runSyncSigRef = useRef('');
 
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -81,6 +113,18 @@ export default function App() {
     setIsTouchDevice(mq.matches || navigator.maxTouchPoints > 0);
   }, []);
 
+  // Track real WebSocket multiplayer client status (never faked)
+  useEffect(() => {
+    const client = new MultiplayerClient();
+    mpClientRef.current = client;
+    const unsub = client.onStatus((st) => setMpStatus(st));
+    return () => {
+      unsub();
+      client.disconnect();
+      mpClientRef.current = null;
+    };
+  }, []);
+
   const showTouchControls = useMemo(() => {
     if (screen !== 'playing' || modal !== null) return false;
     if (save.settings.touchMode === 'always') return true;
@@ -88,22 +132,75 @@ export default function App() {
     return isTouchDevice;
   }, [screen, modal, save.settings.touchMode, isTouchDevice]);
 
-  // Helper to update save state and persist atomically
   const commitSave = (next: SaveData) => {
     saveRef.current = next;
     persistSave(next);
     setSave(next);
-    engineRef.current?.syncSave(next);
+    brEngineRef.current?.syncSave(next);
+    hospitalEngineRef.current?.syncSave(next);
   };
 
-  // Mount Three.js engine once in isolated container
+  // Mount either BattleRoyaleEngine (primary) or legacy HorrorGameEngine (Chapter 1 Extraction)
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
+    if (engineKind === 'br') {
+      const engine = new BattleRoyaleEngine(container, saveRef.current, {
+        onHudUpdate: (snap) => setBrHud(snap),
+        onMatchEnded: (stats) => {
+          const settled = settleBrMatch(saveRef.current, stats);
+          saveRef.current = settled.save;
+          setSave(settled.save);
+          engine.syncSave(settled.save);
+          setBrSummary(settled.summary);
+          setHospSummary(null);
+          setModal(null);
+          setScreen('summary');
+          engine.setScreen('summary');
+        },
+        onPauseRequested: () => {
+          if (modalRef.current) {
+            setModal(null);
+            if (screenRef.current === 'playing') engine.setScreen('playing');
+            return;
+          }
+          if (screenRef.current === 'playing') {
+            setScreen('paused');
+            engine.setScreen('paused');
+          } else if (screenRef.current === 'paused') {
+            setScreen('playing');
+            engine.setScreen('playing');
+          }
+        },
+        onToggleModal: (panel) => {
+          if (modalRef.current === panel) {
+            setModal(null);
+            if (screenRef.current === 'playing') engine.setScreen('playing');
+          } else {
+            setModal(panel);
+            engine.setScreen('paused');
+          }
+        },
+        onCameraModeChange: (mode) => {
+          const next = updateSettings(saveRef.current, { cameraMode: mode });
+          commitSave(next);
+        },
+        onLoadProgress: (pct, label) => {
+          setLoadState({ active: pct < 100, pct, label });
+        },
+      });
+      brEngineRef.current = engine;
+      return () => {
+        engine.dispose();
+        brEngineRef.current = null;
+      };
+    }
+
+    // Legacy Chapter 1 Hospital Extraction Engine
     const engine = new HorrorGameEngine(container, saveRef.current, {
       onHudUpdate: (snap) => {
-        setHud(snap);
+        setHospHud(snap);
         const cur = saveRef.current;
         if (screenRef.current === 'playing' && cur.activeRun && !cur.activeRun.settlementProcessed) {
           const sig = `${snap.hasWardKey ? 1 : 0}|${snap.hasLabKey ? 1 : 0}|${snap.openedDoors.join(',')}|${snap.collectedLootIds.join(',')}|${snap.revealedSecretDoors.join(',')}|${snap.discoveredRooms.join(',')}|${snap.runGhostCores}`;
@@ -131,7 +228,7 @@ export default function App() {
       onDiamondCollected: (roomId) => {
         const cur = saveRef.current;
         if (!cur.activeRun) return;
-        const next: SaveData = {
+        commitSave({
           ...cur,
           activeRun: {
             ...cur.activeRun,
@@ -140,8 +237,7 @@ export default function App() {
             diamondSpawnRoom: roomId,
           },
           lastPlayedAt: Date.now(),
-        };
-        commitSave(next);
+        });
       },
       onLootCollected: (kind, amount, _label, roomId) => {
         const cur = saveRef.current;
@@ -152,7 +248,7 @@ export default function App() {
         } else {
           nextInv[kind] = (nextInv[kind] ?? 0) + amount;
         }
-        const next: SaveData = {
+        commitSave({
           ...cur,
           inventory: nextInv,
           activeRun: cur.activeRun
@@ -163,13 +259,12 @@ export default function App() {
               }
             : null,
           lastPlayedAt: Date.now(),
-        };
-        commitSave(next);
+        });
       },
       onRoomDiscovered: (roomId, secret) => {
         const cur = saveRef.current;
         if (!cur.activeRun) return;
-        const next: SaveData = {
+        commitSave({
           ...cur,
           discoveredSecretsGlobal: secret
             ? Array.from(new Set([...cur.discoveredSecretsGlobal, roomId]))
@@ -181,20 +276,20 @@ export default function App() {
               ? Array.from(new Set([...cur.activeRun.secretsFound, roomId]))
               : cur.activeRun.secretsFound,
           },
-        };
-        commitSave(next);
+        });
       },
-      onInventoryConsumed: (itemId: 'medkit' | 'battery' | 'ghost_salt') => {
+      onInventoryConsumed: (itemId) => {
         const cur = saveRef.current;
-        const qty = Math.max(0, (cur.inventory[itemId] ?? 0) - 1);
         commitSave({
           ...cur,
-          inventory: { ...cur.inventory, [itemId]: qty },
+          inventory: {
+            ...cur.inventory,
+            [itemId]: Math.max(0, (cur.inventory[itemId] ?? 0) - 1),
+          },
         });
       },
       onCameraModeChange: (mode) => {
-        const next = updateSettings(saveRef.current, { cameraMode: mode });
-        commitSave(next);
+        commitSave(updateSettings(saveRef.current, { cameraMode: mode }));
       },
       onPauseRequested: () => {
         if (modalRef.current) {
@@ -221,7 +316,9 @@ export default function App() {
       },
       onRunEnded: (outcome, stats) => {
         const cur = saveRef.current;
-        const region = CURSED_REGIONS.find((r) => r.id === (cur.activeRun?.regionId ?? 'hospital')) ?? CURSED_REGIONS[0];
+        const region =
+          CURSED_REGIONS.find((r) => r.id === (cur.activeRun?.regionId ?? 'hospital')) ??
+          CURSED_REGIONS[0];
         const runId = cur.activeRun?.runId ?? `fallback_${Date.now()}`;
         const settled = settleRun(cur, {
           runId,
@@ -238,45 +335,17 @@ export default function App() {
         saveRef.current = settled.save;
         setSave(settled.save);
         engine.syncSave(settled.save);
-        setSummary(settled.summary);
+        setHospSummary(settled.summary);
+        setBrSummary(null);
         setModal(null);
         setScreen('summary');
         engine.setScreen('summary');
       },
     });
+    hospitalEngineRef.current = engine;
 
-    engineRef.current = engine;
-    return () => {
-      engine.dispose();
-      engineRef.current = null;
-    };
-  }, []);
-
-  const handleStartNewGame = (regionId = 'hospital') => {
+    // Immediately start the pending hospital run after swapping engines
     const pick = pickDiamondSpawn();
-    const { save: nextSave, run } = startNewActiveRun(
-      saveRef.current,
-      regionId,
-      pick.roomId,
-      pick.baseValue
-    );
-    saveRef.current = nextSave;
-    runSyncSigRef.current = '';
-    setSave(nextSave);
-    engineRef.current?.syncSave(nextSave);
-    setModal(null);
-    setSummary(null);
-    setScreen('playing');
-    engineRef.current?.startRun(run.diamondSpawnRoom, run.diamondValue, true);
-  };
-
-  const handleContinue = () => {
-    if (screen === 'paused') {
-      setModal(null);
-      setScreen('playing');
-      engineRef.current?.setScreen('playing');
-      return;
-    }
     const cur = saveRef.current;
     if (
       cur.activeRun &&
@@ -284,31 +353,97 @@ export default function App() {
       !cur.settledRunIds.includes(cur.activeRun.runId)
     ) {
       runSyncSigRef.current = '';
-      setModal(null);
-      setSummary(null);
-      setScreen('playing');
-      engineRef.current?.startRun(
+      engine.startRun(
         cur.activeRun.diamondSpawnRoom,
         cur.activeRun.diamondValue,
         true,
         cur.activeRun
       );
+    } else {
+      const { save: nextSave, run } = startNewActiveRun(
+        cur,
+        'hospital',
+        pick.roomId,
+        pick.baseValue
+      );
+      saveRef.current = nextSave;
+      runSyncSigRef.current = '';
+      setSave(nextSave);
+      engine.syncSave(nextSave);
+      engine.startRun(run.diamondSpawnRoom, run.diamondValue, true);
+    }
+
+    return () => {
+      engine.dispose();
+      hospitalEngineRef.current = null;
+    };
+  }, [engineKind]);
+
+  const setActiveEngineScreen = (next: GameScreen) => {
+    setScreen(next);
+    if (engineKind === 'br') {
+      brEngineRef.current?.setScreen(next);
+    } else {
+      hospitalEngineRef.current?.setScreen(next);
+    }
+  };
+
+  const handleLaunchMode = (modeId: GameModeId) => {
+    const updated = selectMode(saveRef.current, modeId);
+    commitSave(updated);
+    setModal(null);
+    setBrSummary(null);
+    setHospSummary(null);
+
+    if (modeId === 'hospital_extraction') {
+      setScreen('playing');
+      setEngineKind('hospital');
       return;
     }
-    handleStartNewGame('hospital');
+
+    if (engineKind !== 'br') {
+      setEngineKind('br');
+      // Small tick to let BR engine mount before starting match
+      window.setTimeout(() => {
+        setScreen('playing');
+        brEngineRef.current?.startMatch(modeId);
+      }, 40);
+      return;
+    }
+    setScreen('playing');
+    brEngineRef.current?.startMatch(modeId);
+  };
+
+  const handleReturnToLobby = () => {
+    setModal(null);
+    setBrSummary(null);
+    setHospSummary(null);
+    setScreen('menu');
+    if (engineKind === 'hospital') {
+      setEngineKind('br');
+    } else {
+      brEngineRef.current?.setScreen('menu');
+    }
+  };
+
+  const handleResume = () => {
+    setModal(null);
+    setActiveEngineScreen('playing');
   };
 
   const handleOpenModal = (panel: ModalPanel) => {
     setModal(panel);
     if (screen === 'playing') {
-      engineRef.current?.setScreen('paused');
+      brEngineRef.current?.setScreen('paused');
+      hospitalEngineRef.current?.setScreen('paused');
     }
   };
 
   const handleCloseModal = () => {
     setModal(null);
     if (screen === 'playing') {
-      engineRef.current?.setScreen('playing');
+      brEngineRef.current?.setScreen('playing');
+      hospitalEngineRef.current?.setScreen('playing');
     }
   };
 
@@ -317,165 +452,255 @@ export default function App() {
     if (next) commitSave(next);
   };
 
+  const handleSelectCharacter = (id: CharacterId) => {
+    const next = selectCharacter(saveRef.current, id);
+    commitSave(next);
+  };
+
+  const handleUnlockCharacter = (id: CharacterId) => {
+    const next = unlockCharacter(saveRef.current, id);
+    if (next) commitSave(next);
+  };
+
+  const handleUpdateOutfit = (patch: Partial<CharacterOutfit>) => {
+    const next = updateOutfit(saveRef.current, patch);
+    saveRef.current = next;
+    setSave(next);
+    brEngineRef.current?.setOutfit(next.outfit);
+  };
+
   const handleCraftSupply = (itemId: 'medkit' | 'battery' | 'ghost_salt') => {
     const next = craftSupplyWithCores(saveRef.current, itemId);
     if (next) commitSave(next);
   };
 
   const handleSettingsChange = (patch: Partial<GameSettings>) => {
-    const next = updateSettings(saveRef.current, patch);
-    commitSave(next);
+    commitSave(updateSettings(saveRef.current, patch));
   };
 
   const handleResetSave = () => {
     const fresh = resetSave();
     commitSave(fresh);
-    setSummary(null);
-    setModal(null);
-    setScreen('menu');
-    engineRef.current?.setScreen('menu');
-  };
-
-  const handleAbandonRunToMenu = () => {
-    setModal(null);
-    setScreen('menu');
-    engineRef.current?.setScreen('menu');
+    handleReturnToLobby();
   };
 
   const rankDef = getRankForXp(save.xp);
-  const hasContinueTarget =
-    screen === 'paused' || Boolean(save.activeRun) || save.runsCompleted > 0 || save.xp > 0;
+  const selectedModeDef = GAME_MODES.find((m) => m.id === save.selectedMode) ?? GAME_MODES[0];
+  const selectedCharDef = CHARACTER_MAP[save.selectedCharacter] ?? CHARACTER_MAP.vex;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#080a0d] text-[#eceef2]">
-      {/* Isolated Full-Viewport WebGL Mount Container */}
+      {/* Isolated Full-Viewport WebGL Mount */}
       <div ref={mountRef} className="fixed inset-0 z-0 h-full w-full" />
 
-      {/* Atmospheric Cinematic Vignette (Menu & Pause) */}
+      {/* Subtle Vignette in Lobby / Pause */}
       {(screen === 'menu' || screen === 'paused') && (
         <div className="pointer-events-none fixed inset-0 z-[2] cinema-vignette" />
       )}
 
-      {/* MAIN MENU */}
+      {/* Real Staged World Loading Progress Overlay */}
+      {loadState.active && engineKind === 'br' && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070b0f] p-6">
+          <div className="w-full max-w-md space-y-3 border border-white/15 bg-[#0b1016] p-6">
+            <h2 className="font-display text-xl font-semibold tracking-wider text-white">
+              DON&apos;T LOOK BEHIND
+            </h2>
+            <p className="text-xs text-[#94a3b8]">{loadState.label}</p>
+            <div className="h-2 w-full bg-white/10">
+              <div
+                className="h-full bg-[#c23030] origin-left transition-transform duration-150"
+                style={{ transform: `scaleX(${Math.max(0.02, loadState.pct / 100)})` }}
+              />
+            </div>
+            <div className="flex justify-between font-mono-num text-[11px] text-[#7c8798]">
+              <span>Bangladesh Open World</span>
+              <span>{Math.round(loadState.pct)}%</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== BATTLE ROYALE HORROR LOBBY ==================== */}
       {screen === 'menu' && (
-        <div className="fixed inset-0 z-10 flex flex-col justify-between p-6 sm:p-10 md:p-14">
-          {/* Quiet Account Readout Header */}
-          <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-[#9aa3b2] font-mono-num">
-            <span>Chapter 1 · The Abandoned Hospital</span>
-            <div className="flex items-center gap-3">
-              <span>Rank {rankDef.rank} ({rankDef.name})</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#7fe4f2]">{save.ghostCores} Cores</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-white">{save.diamondWallet} Diamonds</span>
+        <div className="fixed inset-0 z-10 flex flex-col justify-between p-4 sm:p-6 md:p-8">
+          {/* Top Bar: Identity, Wallet, Rank & System Icons */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="border-l-2 border-[#c23030] pl-3">
+              <h1 className="font-display text-2xl font-semibold tracking-wider text-white sm:text-3xl leading-none">
+                DON&apos;T LOOK BEHIND
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#94a3b8]">
+                <span>Rank {rankDef.rank} · {rankDef.name}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-300/90">{save.brStats.seasonTier}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#cbd5e1]">Offline AI Mode (Bots)</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-xs">
+              <div className="border border-cyan-400/35 bg-[#08161b]/90 px-2.5 py-1 text-cyan-200">
+                ◆ {save.diamondWallet}
+              </div>
+              <div className="border border-white/15 bg-[#090c10]/90 px-2.5 py-1 text-[#7fe4f2]">
+                {save.ghostCores} Cores
+              </div>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('multiplayer')}
+                aria-label="Multiplayer status"
+                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-amber-300/60 hover:text-amber-200"
+              >
+                <Server className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('settings')}
+                aria-label="Settings"
+                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('credits')}
+                aria-label="Credits"
+                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
 
-          {/* Left Editorial Menu Column (Leaves Live 3D Corridor Visible on Right) */}
-          <div className="my-auto max-w-md bg-gradient-to-r from-[#080a0d]/85 via-[#080a0d]/55 to-transparent p-2 sm:p-4">
-            <h1
-              className="font-display text-4xl font-semibold tracking-wider text-white sm:text-5xl md:text-6xl leading-[1.06]"
-              style={{ textWrap: 'balance' }}
-            >
-              DON&apos;T LOOK BEHIND
-            </h1>
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-[#a8b2c1]">
-              One Diamond spawns inside the cursed hospital each run. Extract alive to keep 100%. Fall in the dark and lose half.
-            </p>
-
-            {/* Primary & Secondary Menu Actions */}
-            <div className="mt-7 grid grid-cols-1 gap-2 sm:max-w-xs">
+          {/* Middle Section: Left Tactical Nav (leaves center/right 3D survivor open) */}
+          <div className="my-auto flex items-center justify-between">
+            <nav className="flex w-40 flex-col gap-1.5 sm:w-48">
               <button
                 type="button"
-                onClick={handleContinue}
-                className="flex items-center justify-between bg-[#c23030] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#a62626]"
+                onClick={() => handleOpenModal('character')}
+                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2.5 text-left text-xs font-medium text-white hover:border-white/45"
               >
-                <span>{hasContinueTarget ? 'Continue' : 'Play Chapter 1'}</span>
-                <Play className="h-4 w-4 fill-current" />
+                <Users className="h-4 w-4 text-[#cbd5e1]" />
+                <div>
+                  <div className="leading-tight">Survivors</div>
+                  <div className="text-[10px] text-[#8e99aa]">{selectedCharDef.name}</div>
+                </div>
               </button>
-
               <button
                 type="button"
-                onClick={() => handleStartNewGame('hospital')}
-                className="flex items-center justify-between border border-white/20 bg-[#0d1117]/90 px-5 py-2.5 text-sm font-medium text-[#eceef2] transition-colors hover:border-white/45"
+                onClick={() => handleOpenModal('weapons')}
+                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#e2e8f0] hover:border-amber-300/50"
               >
-                <span>New Game</span>
-                <RotateCcw className="h-3.5 w-3.5 text-[#9aa3b2]" />
+                <Crosshair className="h-4 w-4 text-amber-300" />
+                <span>Armory</span>
               </button>
-
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('character')}
-                  className="flex items-center gap-2 border border-white/15 bg-[#0b0f14]/88 px-3.5 py-2 text-xs font-medium text-[#d5dce6] hover:border-white/40 whitespace-nowrap"
-                >
-                  <Shield className="h-3.5 w-3.5 text-[#9aa3b2]" /> Character
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('inventory')}
-                  className="flex items-center gap-2 border border-white/15 bg-[#0b0f14]/88 px-3.5 py-2 text-xs font-medium text-[#d5dce6] hover:border-white/40 whitespace-nowrap"
-                >
-                  <Backpack className="h-3.5 w-3.5 text-[#9aa3b2]" /> Inventory
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('upgrades')}
-                  className="flex items-center gap-2 border border-white/15 bg-[#0b0f14]/88 px-3.5 py-2 text-xs font-medium text-[#7fe4f2] hover:border-[#47c1d6]/60 whitespace-nowrap"
-                >
-                  <TrendingUp className="h-3.5 w-3.5" /> Upgrade
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('map')}
-                  className="flex items-center gap-2 border border-white/15 bg-[#0b0f14]/88 px-3.5 py-2 text-xs font-medium text-[#d5dce6] hover:border-white/40 whitespace-nowrap"
-                >
-                  <Globe className="h-3.5 w-3.5 text-[#9aa3b2]" /> World Map
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('settings')}
-                  className="flex items-center gap-2 border border-white/15 bg-[#0b0f14]/88 px-3.5 py-2 text-xs font-medium text-[#d5dce6] hover:border-white/40 whitespace-nowrap"
-                >
-                  <Settings className="h-3.5 w-3.5 text-[#9aa3b2]" /> Settings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('credits')}
-                  className="flex items-center gap-2 border border-white/15 bg-[#0b0f14]/88 px-3.5 py-2 text-xs font-medium text-[#d5dce6] hover:border-white/40 whitespace-nowrap"
-                >
-                  <Info className="h-3.5 w-3.5 text-[#9aa3b2]" /> Credits
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('upgrades')}
+                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#7fe4f2] hover:border-[#47c1d6]/60"
+              >
+                <TrendingUp className="h-4 w-4" />
+                <span>Upgrades (6)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('inventory')}
+                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#e2e8f0] hover:border-white/45"
+              >
+                <Backpack className="h-4 w-4 text-[#cbd5e1]" />
+                <span>Inventory</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('map')}
+                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#e2e8f0] hover:border-white/45"
+              >
+                <Globe className="h-4 w-4 text-[#cbd5e1]" />
+                <span>Map (Bangladesh)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenModal('multiplayer')}
+                className="flex items-center gap-2.5 border border-amber-400/25 bg-[#151109]/88 px-3.5 py-2 text-left text-xs font-medium text-amber-200 hover:border-amber-300/60"
+              >
+                <Shield className="h-4 w-4" />
+                <span>Multiplayer</span>
+              </button>
 
               {!isInstalled && isInstallable && (
                 <button
                   type="button"
                   onClick={install}
-                  className="mt-1 flex items-center justify-center gap-2 border border-white/25 bg-[#121821]/90 py-2 text-xs font-medium text-white hover:border-white/50"
+                  className="mt-1 flex items-center justify-center gap-2 border border-white/25 bg-[#121821]/92 py-2 text-xs font-medium text-white hover:border-white/50"
                 >
                   <Download className="h-3.5 w-3.5" /> Install App
                 </button>
               )}
-            </div>
+            </nav>
           </div>
 
-          {/* Quiet Bottom Info */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7c8798]">
-            <span>
-              Runs Extracted: {save.runsCompleted} · Lost: {save.runsFailed}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Award className="h-3.5 w-3.5" /> Best Survival: {save.bestSurvivalSeconds}s
-            </span>
+          {/* Bottom Bar: Career Stats (left) + Mode Selector & PLAY CTA (right) */}
+          <div className="flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-end">
+            <div className="flex flex-wrap items-center gap-3 border border-white/10 bg-[#090c10]/85 px-3 py-2 text-[11px] font-mono-num text-[#94a3b8]">
+              <span className="flex items-center gap-1">
+                <Award className="h-3.5 w-3.5 text-amber-300" /> Wins: {save.brStats.wins}
+              </span>
+              <span className="flex items-center gap-1">
+                <Skull className="h-3.5 w-3.5 text-[#ef4444]" /> Kills: {save.brStats.playerKills}
+              </span>
+              <span>Ghosts: {save.brStats.monsterKills}</span>
+              <span>Best: {save.bestSurvivalSeconds}s</span>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:w-64">
+              <button
+                type="button"
+                onClick={() => handleOpenModal('modes')}
+                className="flex items-center justify-between border border-white/25 bg-[#0d1117]/94 px-4 py-2.5 text-left text-xs hover:border-white/55"
+              >
+                <div>
+                  <div className="font-semibold text-white">{selectedModeDef.name}</div>
+                  <div className="text-[10px] text-[#94a3b8]">{selectedModeDef.playersLabel}</div>
+                </div>
+                <span className="border border-white/15 px-1.5 py-0.5 text-[9px] uppercase text-[#cbd5e1]">
+                  Change
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLaunchMode(selectedModeDef.id)}
+                className="flex items-center justify-center gap-2 bg-[#c23030] py-3.5 font-display text-lg font-semibold tracking-widest text-white hover:bg-[#a62626]"
+              >
+                <Play className="h-5 w-5 fill-current" /> PLAY
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* IN-GAME HUD */}
-      {screen === 'playing' && hud && modal === null && (
+      {/* ==================== IN-GAME HUD ==================== */}
+      {screen === 'playing' && modal === null && engineKind === 'br' && brHud && (
+        <ShooterHud
+          hud={brHud}
+          showTouchControls={showTouchControls}
+          onOpenMap={() => handleOpenModal('map')}
+          onOpenInventory={() => handleOpenModal('inventory')}
+          onOpenWeapons={() => handleOpenModal('weapons')}
+          onToggleCamera={() => brEngineRef.current?.toggleCameraMode()}
+          onPause={() => setActiveEngineScreen('paused')}
+          onSwitchSlot={(idx) => brEngineRef.current?.switchSlot(idx)}
+          onReload={() => brEngineRef.current?.triggerReload()}
+          onGrenade={() => brEngineRef.current?.throwGrenade()}
+          onHeal={() => brEngineRef.current?.useMedkit()}
+          onSkill={() => brEngineRef.current?.triggerSkill()}
+          onInteract={() => brEngineRef.current?.triggerInteract()}
+        />
+      )}
+
+      {screen === 'playing' && modal === null && engineKind === 'hospital' && hospHud && (
         <GameHud
-          hud={hud}
+          hud={hospHud}
           rank={rankDef.rank}
           rankName={rankDef.name}
           xp={save.xp}
@@ -484,63 +709,102 @@ export default function App() {
           showTouchHints={showTouchControls}
           onOpenMap={() => handleOpenModal('map')}
           onOpenInventory={() => handleOpenModal('inventory')}
-          onToggleCamera={() => engineRef.current?.toggleCameraMode()}
-          onPause={() => {
-            setScreen('paused');
-            engineRef.current?.setScreen('paused');
-          }}
-          onQuickInteract={() => engineRef.current?.triggerInteract()}
-          onQuickHeal={() => engineRef.current?.useInventoryItem('medkit')}
-          onQuickSalt={() => engineRef.current?.useInventoryItem('ghost_salt')}
-          onGhostSense={() => engineRef.current?.triggerGhostSense()}
-          onToggleFlashlight={() => engineRef.current?.toggleFlashlight()}
+          onToggleCamera={() => hospitalEngineRef.current?.toggleCameraMode()}
+          onPause={() => setActiveEngineScreen('paused')}
+          onQuickInteract={() => hospitalEngineRef.current?.triggerInteract()}
+          onQuickHeal={() => hospitalEngineRef.current?.useInventoryItem('medkit')}
+          onQuickSalt={() => hospitalEngineRef.current?.useInventoryItem('ghost_salt')}
+          onGhostSense={() => hospitalEngineRef.current?.triggerGhostSense()}
+          onToggleFlashlight={() => hospitalEngineRef.current?.toggleFlashlight()}
         />
       )}
 
-      {/* MOBILE TOUCH CONTROLS */}
-      {hud && (
+      {/* ==================== MOBILE TOUCH CONTROLS ==================== */}
+      {engineKind === 'br' && brHud && (
         <TouchControls
           visible={showTouchControls}
-          canInteract={hud.canInteract}
-          flashlightOn={hud.flashlightOn}
-          crouching={hud.crouching}
-          ghostSenseReady={hud.ghostSenseCooldown <= 0}
-          onMove={(x, y) => engineRef.current?.setJoystick(x, y)}
-          onSprintChange={(active) => engineRef.current?.setTouchSprint(active)}
-          onToggleCrouch={() => engineRef.current?.toggleCrouch()}
-          onJump={() => engineRef.current?.triggerJump()}
-          onInteract={() => engineRef.current?.triggerInteract()}
-          onToggleFlashlight={() => engineRef.current?.toggleFlashlight()}
+          shooterMode
+          touchScale={save.settings.touchScale}
+          canInteract={brHud.canInteract || Boolean(brHud.downedTeammate)}
+          flashlightOn={false}
+          crouching={brHud.crouching}
+          ghostSenseReady={brHud.skillCooldown <= 0}
+          aiming={brHud.aiming}
+          skillReady={brHud.skillCooldown <= 0}
+          grenades={brHud.grenades}
+          medkits={brHud.medkits}
+          onMove={(x, y) => brEngineRef.current?.setJoystick(x, y)}
+          onSprintChange={(active) => brEngineRef.current?.setTouchSprint(active)}
+          onToggleCrouch={() => brEngineRef.current?.toggleCrouch()}
+          onJump={() => brEngineRef.current?.triggerJump()}
+          onInteract={() => brEngineRef.current?.triggerInteract()}
+          onToggleFlashlight={() => {}}
           onOpenInventory={() => handleOpenModal('inventory')}
-          onGhostSense={() => engineRef.current?.triggerGhostSense()}
+          onGhostSense={() => brEngineRef.current?.triggerSkill()}
+          onFireChange={(f) => brEngineRef.current?.setFiring(f)}
+          onToggleAim={() => brEngineRef.current?.toggleAim()}
+          onReload={() => brEngineRef.current?.triggerReload()}
+          onSwitchWeapon={() => brEngineRef.current?.switchSlot()}
+          onGrenade={() => brEngineRef.current?.throwGrenade()}
+          onHeal={() => brEngineRef.current?.useMedkit()}
+          onSkill={() => brEngineRef.current?.triggerSkill()}
         />
       )}
 
-      {/* PAUSE OVERLAY */}
+      {engineKind === 'hospital' && hospHud && (
+        <TouchControls
+          visible={showTouchControls}
+          canInteract={hospHud.canInteract}
+          flashlightOn={hospHud.flashlightOn}
+          crouching={hospHud.crouching}
+          ghostSenseReady={hospHud.ghostSenseCooldown <= 0}
+          onMove={(x, y) => hospitalEngineRef.current?.setJoystick(x, y)}
+          onSprintChange={(active) => hospitalEngineRef.current?.setTouchSprint(active)}
+          onToggleCrouch={() => hospitalEngineRef.current?.toggleCrouch()}
+          onJump={() => hospitalEngineRef.current?.triggerJump()}
+          onInteract={() => hospitalEngineRef.current?.triggerInteract()}
+          onToggleFlashlight={() => hospitalEngineRef.current?.toggleFlashlight()}
+          onOpenInventory={() => handleOpenModal('inventory')}
+          onGhostSense={() => hospitalEngineRef.current?.triggerGhostSense()}
+        />
+      )}
+
+      {/* ==================== PAUSE OVERLAY ==================== */}
       {screen === 'paused' && modal === null && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/72 p-4">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/74 p-4">
           <div className="w-full max-w-sm border border-white/15 bg-[#0b0e13] p-6 text-center">
             <h2 className="font-display text-2xl font-semibold tracking-wider text-white">
               Paused
             </h2>
             <p className="mt-1 text-xs text-[#8e99aa]">
-              {hud?.currentRoomName ?? 'Chapter 1: The Abandoned Hospital'}
+              {engineKind === 'br'
+                ? brHud?.districtName ?? selectedModeDef.name
+                : hospHud?.currentRoomName ?? 'Chapter 1: The Abandoned Hospital'}
             </p>
             <div className="mt-5 grid gap-2">
               <button
                 type="button"
-                onClick={handleContinue}
+                onClick={handleResume}
                 className="bg-[#c23030] py-2.5 text-sm font-semibold text-white hover:bg-[#a62626]"
               >
-                Resume Run
+                Resume
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenModal('map')}
                 className="border border-white/15 bg-[#12171f] py-2 text-xs font-medium text-[#eceef2] hover:border-white/35"
               >
-                Exploration Map
+                Tactical Map
               </button>
+              {engineKind === 'br' && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenModal('weapons')}
+                  className="border border-white/15 bg-[#12171f] py-2 text-xs font-medium text-amber-200 hover:border-amber-300/45"
+                >
+                  Armory & Weapons
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleOpenModal('inventory')}
@@ -557,23 +821,98 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={handleAbandonRunToMenu}
+                onClick={handleReturnToLobby}
                 className="mt-2 border border-white/10 py-2 text-xs text-[#9aa3b2] hover:text-white"
               >
-                Return to Main Menu
+                Return to Lobby
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODALS */}
+      {/* ==================== MODE SELECTOR MODAL ==================== */}
+      {modal === 'modes' && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6">
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col border border-white/15 bg-[#0b0e13]">
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+              <div>
+                <h2 className="font-display text-lg font-semibold tracking-wide text-white">
+                  Select Game Mode
+                </h2>
+                <p className="text-xs text-[#8e99aa]">
+                  All matches currently run offline with AI survivors & monsters until a multiplayer server is configured.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseModal}
+                aria-label="Close modes"
+                className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="horror-scroll grid flex-1 gap-3 p-5 sm:grid-cols-2">
+              {GAME_MODES.map((m) => {
+                const active = save.selectedMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      commitSave(selectMode(saveRef.current, m.id));
+                      handleCloseModal();
+                    }}
+                    className={`flex flex-col justify-between border p-4 text-left transition-colors ${
+                      active
+                        ? 'border-[#c23030] bg-[#1e1010]'
+                        : 'border-white/12 bg-[#0e1218] hover:border-white/35'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-display text-sm font-semibold text-white">
+                          {m.name}
+                        </span>
+                        <span className="text-[10px] font-medium uppercase text-amber-300">
+                          {m.tag}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-mono-num text-[#94a3b8]">
+                        {m.playersLabel} · {m.xpMult}× XP
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-[#cbd5e1]">
+                        {m.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== SHARED MODALS ==================== */}
       {(modal === 'character' || modal === 'upgrades') && (
         <CharacterModal
           save={save}
-          initialTab={modal === 'upgrades' ? 'upgrades' : 'rank'}
+          initialTab={modal === 'upgrades' ? 'upgrades' : 'survivors'}
           onClose={handleCloseModal}
           onBuyUpgrade={handleBuyUpgrade}
+          onSelectCharacter={handleSelectCharacter}
+          onUnlockCharacter={handleUnlockCharacter}
+          onUpdateOutfit={handleUpdateOutfit}
+        />
+      )}
+
+      {modal === 'weapons' && (
+        <LoadoutModal
+          inTraining={engineKind === 'br' && brHud?.mode === 'training'}
+          onClose={handleCloseModal}
+          onEquipTrainingWeapon={(id) => brEngineRef.current?.equipTrainingWeapon(id)}
         />
       )}
 
@@ -583,22 +922,38 @@ export default function App() {
           inRun={screen === 'playing' || screen === 'paused'}
           onClose={handleCloseModal}
           onUseItem={(id) => {
-            const ok = engineRef.current?.useInventoryItem(id);
-            if (ok && screen === 'playing') {
-              handleCloseModal();
+            if (engineKind === 'br') {
+              if (id === 'medkit') brEngineRef.current?.useMedkit();
+              if (screen === 'playing') handleCloseModal();
+            } else {
+              const ok = hospitalEngineRef.current?.useInventoryItem(id);
+              if (ok && screen === 'playing') handleCloseModal();
             }
           }}
           onCraftSupply={handleCraftSupply}
         />
       )}
 
-      {modal === 'map' && (
+      {modal === 'map' && engineKind === 'br' && (
+        <BrMapModal hud={brHud} onClose={handleCloseModal} />
+      )}
+
+      {modal === 'map' && engineKind === 'hospital' && (
         <MapModal
           save={save}
-          hud={hud}
+          hud={hospHud}
           inRun={screen === 'playing' || screen === 'paused'}
           onClose={handleCloseModal}
-          onDeployRegion={(id) => handleStartNewGame(id)}
+          onDeployRegion={() => handleLaunchMode('hospital_extraction')}
+        />
+      )}
+
+      {modal === 'multiplayer' && (
+        <MultiplayerModal
+          status={mpStatus}
+          serverUrl={mpClientRef.current?.getServerUrl() ?? ''}
+          onClose={handleCloseModal}
+          onRetryConnect={() => mpClientRef.current?.connect()}
         />
       )}
 
@@ -613,18 +968,27 @@ export default function App() {
 
       {modal === 'credits' && <CreditsModal onClose={handleCloseModal} />}
 
-      {/* RUN SUMMARY */}
-      {screen === 'summary' && summary && (
-        <RunSummaryModal
-          summary={summary}
-          onRetry={() => handleStartNewGame('hospital')}
-          onMenu={() => {
-            setScreen('menu');
-            engineRef.current?.setScreen('menu');
-          }}
+      {/* ==================== SUMMARIES ==================== */}
+      {screen === 'summary' && brSummary && (
+        <MatchSummaryModal
+          summary={brSummary}
+          seasonTier={save.brStats.seasonTier}
+          onPlayAgain={() => handleLaunchMode(brSummary.mode)}
+          onLobby={handleReturnToLobby}
           onOpenUpgrades={() => {
-            setScreen('menu');
-            engineRef.current?.setScreen('menu');
+            handleReturnToLobby();
+            setModal('upgrades');
+          }}
+        />
+      )}
+
+      {screen === 'summary' && hospSummary && (
+        <RunSummaryModal
+          summary={hospSummary}
+          onRetry={() => handleLaunchMode('hospital_extraction')}
+          onMenu={handleReturnToLobby}
+          onOpenUpgrades={() => {
+            handleReturnToLobby();
             setModal('upgrades');
           }}
         />

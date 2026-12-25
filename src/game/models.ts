@@ -462,6 +462,145 @@ export function buildEnemyRig(type: EnemyTypeId, shadowMat: THREE.MeshBasicMater
       seg.position.set(side * 0.14, -0.16, 0);
       limb.add(seg);
     });
+  } else if (type === 'invisible_entity') {
+    addShadowDisc(root, 0.44, shadowMat);
+    const shroudMat = new THREE.MeshPhysicalMaterial({
+      color: 0x67e8f9,
+      emissive: 0x0e7490,
+      emissiveIntensity: 0.45,
+      roughness: 0.12,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.24,
+    });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.1, 10), shroudMat);
+    torso.position.y = 1.05;
+    body.add(torso);
+    head.position.set(0, 1.66, 0);
+    body.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), shroudMat);
+    head.add(skull);
+    [-0.055, 0.055].forEach((x) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), eyePaleMat);
+      eye.position.set(x, 0.03, -0.13);
+      head.add(eye);
+      eyes.push(eye);
+    });
+    armL.position.set(-0.26, 1.48, 0);
+    armR.position.set(0.26, 1.48, 0);
+    body.add(armL, armR);
+    [armL, armR].forEach((arm) => {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.025, 0.72, 7), shroudMat);
+      l.position.y = -0.36;
+      arm.add(l);
+    });
+    legL.position.set(-0.11, 0.56, 0);
+    legR.position.set(0.11, 0.56, 0);
+    body.add(legL, legR);
+    [legL, legR].forEach((leg) => {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.035, 0.56, 7), shroudMat);
+      l.position.y = -0.28;
+      leg.add(l);
+    });
+  } else if (type === 'mutated_experiment') {
+    addShadowDisc(root, 0.92, shadowMat);
+    const fleshMat = new THREE.MeshStandardMaterial({ color: 0x3b4d3e, roughness: 0.72, metalness: 0.14 });
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0x2b3036, roughness: 0.42, metalness: 0.8 });
+    const bioGlowMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.98, 0.58), fleshMat);
+    chest.position.y = 1.45;
+    chest.castShadow = true;
+    body.add(chest);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.44, 0.64), armorMat);
+    plate.position.set(0, 1.56, 0);
+    body.add(plate);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.68, 10), bioGlowMat);
+    tank.position.set(0, 1.65, 0.34);
+    body.add(tank);
+
+    head.position.set(0, 2.02, -0.08);
+    body.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), fleshMat);
+    head.add(skull);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.08), bioGlowMat);
+    visor.position.set(0, 0.04, -0.17);
+    head.add(visor);
+    eyes.push(visor);
+
+    armL.position.set(-0.62, 1.78, 0);
+    armR.position.set(0.62, 1.78, 0);
+    body.add(armL, armR);
+    [armL, armR].forEach((arm, idx) => {
+      const bulk = new THREE.Mesh(new THREE.CylinderGeometry(idx === 1 ? 0.16 : 0.11, idx === 1 ? 0.18 : 0.09, 0.92, 8), fleshMat);
+      bulk.position.y = -0.45;
+      arm.add(bulk);
+    });
+    legL.position.set(-0.24, 0.95, 0);
+    legR.position.set(0.24, 0.95, 0);
+    body.add(legL, legR);
+    [legL, legR].forEach((leg) => {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.95, 8), armorMat);
+      l.position.y = -0.47;
+      leg.add(l);
+    });
+  } else if (type === 'ancient_demon') {
+    addShadowDisc(root, 1.35, shadowMat);
+    const obsMat = new THREE.MeshStandardMaterial({ color: 0x1a0c0e, roughness: 0.45, metalness: 0.65 });
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0x3b2a22, roughness: 0.52, metalness: 0.35 });
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.38, 1.65, 8), obsMat);
+    torso.position.y = 2.05;
+    torso.castShadow = true;
+    body.add(torso);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), emberMat);
+    core.position.set(0, 2.05, -0.46);
+    body.add(core);
+
+    // Swept demonic horns
+    [-0.28, 0.28].forEach((x) => {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.88, 6), hornMat);
+      horn.position.set(x, 3.22, 0.04);
+      horn.rotation.z = x < 0 ? 0.42 : -0.42;
+      body.add(horn);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.08), obsMat);
+      wing.position.set(x * 2.8, 2.48, 0.42);
+      wing.rotation.z = x < 0 ? 0.35 : -0.35;
+      body.add(wing);
+    });
+
+    head.position.set(0, 2.95, -0.06);
+    body.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), obsMat);
+    head.add(skull);
+    [-0.1, 0.1].forEach((x) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), emberMat);
+      eye.position.set(x, 0.05, -0.25);
+      head.add(eye);
+      eyes.push(eye);
+    });
+
+    armL.position.set(-0.78, 2.55, 0);
+    armR.position.set(0.78, 2.55, 0);
+    body.add(armL, armR);
+    [armL, armR].forEach((arm) => {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.08, 1.45, 7), obsMat);
+      l.position.y = -0.68;
+      arm.add(l);
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 5), emberMat);
+      claw.position.y = -1.48;
+      claw.rotation.x = Math.PI;
+      arm.add(claw);
+    });
+    legL.position.set(-0.3, 1.25, 0);
+    legR.position.set(0.3, 1.25, 0);
+    body.add(legL, legR);
+    [legL, legR].forEach((leg) => {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.11, 1.25, 7), obsMat);
+      l.position.y = -0.62;
+      leg.add(l);
+    });
   } else {
     // The Watcher (tall sentinel anomaly)
     addShadowDisc(root, 0.6, shadowMat);
@@ -492,6 +631,81 @@ export function buildEnemyRig(type: EnemyTypeId, shadowMat: THREE.MeshBasicMater
   }
 
   return { root, body, head, armL, armR, legL, legR, eyes };
+}
+
+export function buildWeaponMesh(
+  color: number,
+  accentColor: number,
+  barrelLength: number,
+  isMelee = false
+): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.72 });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 0.35,
+    roughness: 0.3,
+    metalness: 0.78,
+  });
+
+  if (isMelee) {
+    const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.2), bodyMat);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.13, 0.56), accentMat);
+    blade.position.set(0, 0.02, -0.36);
+    g.add(hilt, blade);
+    return g;
+  }
+
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.12, 0.36), bodyMat);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, barrelLength, 8), bodyMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.03, -0.18 - barrelLength * 0.4);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.065), bodyMat);
+  grip.position.set(0, -0.09, 0.06);
+  grip.rotation.x = 0.22;
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.075), accentMat);
+  mag.position.set(0, -0.11, -0.08);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.028, 0.22), accentMat);
+  rail.position.set(0, 0.07, -0.04);
+  g.add(receiver, barrel, grip, mag, rail);
+  return g;
+}
+
+export function buildAirdropMesh(shadowMat: THREE.MeshBasicMaterial): THREE.Group {
+  const g = new THREE.Group();
+  addShadowDisc(g, 1.35, shadowMat);
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x3b1f24, roughness: 0.55, metalness: 0.6 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.9,
+    roughness: 0.3,
+  });
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.1, 1.45), crateMat);
+  crate.position.y = 0.55;
+  crate.castShadow = true;
+  g.add(crate);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 1.5), trimMat);
+  band.position.y = 0.6;
+  g.add(band);
+  // Tall glowing flare beam skyward so players spot contested airdrops across the 160m map
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.42, 42, 10, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  beam.position.y = 22;
+  g.add(beam);
+  const light = new THREE.PointLight(0xf59e0b, 18, 26, 1.4);
+  light.position.y = 2.6;
+  g.add(light);
+  return g;
 }
 
 export function buildDiamondMesh(shadowMat: THREE.MeshBasicMaterial): THREE.Group {

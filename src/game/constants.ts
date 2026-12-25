@@ -1,6 +1,7 @@
 import type {
   CursedRegionDef,
   EnemyCodexDef,
+  GameModeId,
   GameSettings,
   ItemId,
   RankDefinition,
@@ -8,7 +9,7 @@ import type {
 } from './types';
 
 export const SAVE_STORAGE_KEY = 'dlb_horror_save_v1';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export const MAX_UPGRADE_LEVEL = 5;
 export const INACTIVITY_GRACE_MS = 3 * 24 * 60 * 60 * 1000; // 3 days before rank decay triggers
@@ -412,9 +413,134 @@ export const CURSED_REGIONS: CursedRegionDef[] = [
 export const DEFAULT_SETTINGS: GameSettings = {
   graphicsQuality: 'medium',
   cameraSensitivity: 1.0,
+  adsSensitivity: 0.65,
   cameraMode: 'third-person',
   touchMode: 'auto',
+  touchScale: 1.0,
   masterVolume: 0.75,
   sfxVolume: 0.85,
   muted: false,
+  dayNightMode: 'night',
 };
+
+export interface GameModeDef {
+  id: GameModeId;
+  name: string;
+  shortName: string;
+  playersLabel: string;
+  teamSize: number;
+  totalCombatants: number;
+  description: string;
+  isOfflineBots: boolean;
+  xpMult: number;
+  tag: string;
+}
+
+export const GAME_MODES: GameModeDef[] = [
+  {
+    id: 'br_solo',
+    name: 'Battle Royale · Solo',
+    shortName: 'BR Solo',
+    playersLabel: '50 Combatants (Offline AI Bots)',
+    teamSize: 1,
+    totalCombatants: 50,
+    description: 'Outlast 49 AI survivors & killable horror monsters as The Cursed Zone closes in.',
+    isOfflineBots: true,
+    xpMult: 1.0,
+    tag: 'Primary Mode',
+  },
+  {
+    id: 'br_duo',
+    name: 'Battle Royale · Duo',
+    shortName: 'BR Duo',
+    playersLabel: '50 Combatants · 2-Person Team',
+    teamSize: 2,
+    totalCombatants: 50,
+    description: 'Drop with 1 AI teammate who fights, covers, and can be revived if downed.',
+    isOfflineBots: true,
+    xpMult: 1.1,
+    tag: 'Team Mode',
+  },
+  {
+    id: 'br_squad',
+    name: 'Battle Royale · Squad',
+    shortName: 'BR Squad',
+    playersLabel: '50 Combatants · 4-Person Squad',
+    teamSize: 4,
+    totalCombatants: 50,
+    description: 'Full 4-survivor squad combat against rival squads, ghosts, and Haunted Airdrop bosses.',
+    isOfflineBots: true,
+    xpMult: 1.2,
+    tag: 'Team Mode',
+  },
+  {
+    id: 'ranked_survival',
+    name: 'Ranked Survival',
+    shortName: 'Ranked',
+    playersLabel: '50 Combatants · High Stakes',
+    teamSize: 1,
+    totalCombatants: 50,
+    description: 'Competitive Battle Royale with bonus XP, Diamond multiplier, and tougher AI & monsters.',
+    isOfflineBots: true,
+    xpMult: 1.45,
+    tag: 'Competitive',
+  },
+  {
+    id: 'ghost_hunt',
+    name: 'Ghost Hunting',
+    shortName: 'Ghost Hunt',
+    playersLabel: 'Solo + Monster Waves',
+    teamSize: 1,
+    totalCombatants: 1,
+    description: 'Purge escalating waves of killable ghosts and anomalies for massive Ghost Core bounties.',
+    isOfflineBots: true,
+    xpMult: 1.15,
+    tag: 'PvE Action',
+  },
+  {
+    id: 'boss_survival',
+    name: 'Boss Survival',
+    shortName: 'Boss Fight',
+    playersLabel: '4-Person Squad vs Ancient Demon',
+    teamSize: 4,
+    totalCombatants: 4,
+    description: 'Coordinate with your AI squad using anti-ghost rifles to fell the Ancient Demon & Mutated Experiments.',
+    isOfflineBots: true,
+    xpMult: 1.35,
+    tag: 'Boss Raid',
+  },
+  {
+    id: 'training',
+    name: 'Training Ground',
+    shortName: 'Training',
+    playersLabel: 'Solo Firing Range',
+    teamSize: 1,
+    totalCombatants: 1,
+    description: 'Test all weapons, attachments, recoil, ADS, grenades, and respawnable ghost targets with infinite ammo.',
+    isOfflineBots: true,
+    xpMult: 0.25,
+    tag: 'Practice',
+  },
+  {
+    id: 'hospital_extraction',
+    name: 'Chapter 1 · Hospital Extraction',
+    shortName: 'Hospital Ch.1',
+    playersLabel: 'Legacy Extraction Mode',
+    teamSize: 1,
+    totalCombatants: 1,
+    description: 'Classic St. Jude Hospital stealth & Diamond extraction run with locked wards and secret tunnels.',
+    isOfflineBots: true,
+    xpMult: 1.0,
+    tag: 'Extraction',
+  },
+];
+
+export function getSeasonTier(seasonXp: number): string {
+  if (seasonXp >= 5000) return 'Abyssal Apex';
+  if (seasonXp >= 3200) return 'Phantom Hero';
+  if (seasonXp >= 1900) return 'Cursed Master';
+  if (seasonXp >= 1000) return 'Warden Gold';
+  if (seasonXp >= 450) return 'Survivor Silver';
+  return 'Drifter Bronze';
+}
+

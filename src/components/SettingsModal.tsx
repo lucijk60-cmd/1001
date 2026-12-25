@@ -103,24 +103,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
           </div>
 
-          {/* Touch Controls */}
+          {/* ADS Sensitivity */}
           <div>
-            <div className="text-xs font-medium text-[#cbd5e1]">Mobile Touch Controls</div>
-            <div className="mt-2.5 grid grid-cols-3 gap-2">
-              {(['auto', 'always', 'off'] as TouchMode[]).map((m) => (
+            <div className="flex justify-between text-xs">
+              <span className="font-medium text-[#cbd5e1]">Aim / ADS Sensitivity</span>
+              <span className="font-mono-num text-[#9aa3b2]">{settings.adsSensitivity.toFixed(2)}x</span>
+            </div>
+            <input
+              type="range"
+              min="0.3"
+              max="1.5"
+              step="0.05"
+              value={settings.adsSensitivity}
+              onChange={(e) => onChangeSettings({ adsSensitivity: parseFloat(e.target.value) })}
+              className="mt-2 w-full accent-[#c23030]"
+            />
+          </div>
+
+          {/* Atmosphere / Time of Day */}
+          <div>
+            <div className="text-xs font-medium text-[#cbd5e1]">Atmosphere & Weather</div>
+            <div className="mt-2.5 grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {([
+                ['night', 'Midnight'],
+                ['dusk', 'Dusk'],
+                ['foggy_dawn', 'Dawn Fog'],
+                ['day', 'Daylight'],
+                ['storm', 'Storm'],
+              ] as const).map(([mode, label]) => (
                 <button
-                  key={m}
+                  key={mode}
                   type="button"
-                  onClick={() => onChangeSettings({ touchMode: m })}
-                  className={`py-2 text-xs font-medium capitalize border transition-colors ${
-                    settings.touchMode === m
+                  onClick={() => onChangeSettings({ dayNightMode: mode })}
+                  className={`py-2 text-xs font-medium border transition-colors ${
+                    settings.dayNightMode === mode
                       ? 'border-white/45 bg-[#19202a] text-white'
                       : 'border-white/10 bg-[#0d1016] text-[#8e99aa] hover:text-white'
                   }`}
                 >
-                  {m}
+                  {label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Touch Controls */}
+          <div className="space-y-3">
+            <div>
+              <div className="text-xs font-medium text-[#cbd5e1]">Mobile Touch Controls</div>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                {(['auto', 'always', 'off'] as TouchMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => onChangeSettings({ touchMode: m })}
+                    className={`py-2 text-xs font-medium capitalize border transition-colors ${
+                      settings.touchMode === m
+                        ? 'border-white/45 bg-[#19202a] text-white'
+                        : 'border-white/10 bg-[#0d1016] text-[#8e99aa] hover:text-white'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-xs">
+                <span className="font-medium text-[#cbd5e1]">Touch Button Scale</span>
+                <span className="font-mono-num text-[#9aa3b2]">{Math.round(settings.touchScale * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.8"
+                max="1.25"
+                step="0.05"
+                value={settings.touchScale}
+                onChange={(e) => onChangeSettings({ touchScale: parseFloat(e.target.value) })}
+                className="mt-2 w-full accent-[#c23030]"
+              />
             </div>
           </div>
 

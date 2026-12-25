@@ -7,7 +7,101 @@ export type ModalPanel =
   | 'upgrades'
   | 'map'
   | 'settings'
-  | 'credits';
+  | 'credits'
+  | 'weapons'
+  | 'multiplayer'
+  | 'modes';
+
+export type GameModeId =
+  | 'br_solo'
+  | 'br_duo'
+  | 'br_squad'
+  | 'ghost_hunt'
+  | 'boss_survival'
+  | 'training'
+  | 'ranked_survival'
+  | 'hospital_extraction';
+
+export type WeaponCategory =
+  | 'ar'
+  | 'smg'
+  | 'shotgun'
+  | 'sniper'
+  | 'pistol'
+  | 'heavy'
+  | 'anti_ghost'
+  | 'explosive'
+  | 'melee';
+
+export type LootRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export type AttachmentType =
+  | 'scope'
+  | 'silencer'
+  | 'extended_mag'
+  | 'grip'
+  | 'muzzle'
+  | 'supernatural_ammo';
+
+export interface WeaponDef {
+  id: string;
+  name: string;
+  shortName: string;
+  category: WeaponCategory;
+  rarity: LootRarity;
+  damage: number;
+  headshotMult: number;
+  antiGhostMult: number;
+  fireRate: number; // shots per second
+  reloadTime: number; // seconds
+  magSize: number;
+  recoil: number; // vertical radians kick
+  range: number;
+  spread: number; // radians base spread
+  adsSpreadMult: number;
+  pellets: number;
+  auto: boolean;
+  ammoType: 'light' | 'heavy' | 'shell' | 'sniper' | 'spectral' | 'none';
+  color: number;
+  accentColor: number;
+  barrelLength: number;
+  description: string;
+}
+
+export interface EquippedWeaponState {
+  weaponId: string;
+  ammoInMag: number;
+  attachments: AttachmentType[];
+}
+
+export type CharacterId = 'vex' | 'mara' | 'kael' | 'dante';
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  role: string;
+  backstory: string;
+  skillName: string;
+  skillDesc: string;
+  skillCooldown: number;
+  coatColor: number;
+  accentColor: number;
+  skinColor: number;
+  baseHpBonus: number;
+  baseSpeedBonus: number;
+  unlockCostCores: number;
+}
+
+export type OutfitJacketStyle = 'tactical_coat' | 'ranger_vest' | 'urban_hoodie';
+export type OutfitHeadgearStyle = 'none' | 'combat_helmet' | 'boonie_hat' | 'gas_mask' | 'bandana_mask';
+export type OutfitBackpackStyle = 'none' | 'field_pack' | 'assault_rig' | 'medic_bag';
+
+export interface CharacterOutfit {
+  jacket: OutfitJacketStyle;
+  headgear: OutfitHeadgearStyle;
+  backpack: OutfitBackpackStyle;
+  dyeColor: string;
+}
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type CameraMode = 'third-person' | 'first-person';
@@ -53,11 +147,14 @@ export interface InventoryItem {
 export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   cameraSensitivity: number; // 0.3 to 2.0
+  adsSensitivity: number; // 0.3 to 1.5
   cameraMode: CameraMode;
   touchMode: TouchMode;
+  touchScale: number; // 0.8 to 1.25
   masterVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
   muted: boolean;
+  dayNightMode: 'night' | 'dusk' | 'foggy_dawn' | 'day' | 'storm';
 }
 
 export interface RankDefinition {
@@ -135,6 +232,40 @@ export interface RunSummary {
   duplicateBlocked?: boolean;
 }
 
+export interface BrMatchStats {
+  matchesPlayed: number;
+  wins: number;
+  playerKills: number;
+  monsterKills: number;
+  totalDamage: number;
+  topTenFinishes: number;
+  seasonXp: number;
+  seasonTier: string;
+}
+
+export interface BrMatchSummary {
+  matchId: string;
+  mode: GameModeId;
+  placement: number;
+  totalPlayers: number;
+  victory: boolean;
+  playerKills: number;
+  monsterKills: number;
+  damageDealt: number;
+  survivalSeconds: number;
+  headshots: number;
+  revives: number;
+  xpEarned: number;
+  ghostCoresEarned: number;
+  diamondRetained: number;
+  diamondLost: number;
+  rankBefore: number;
+  rankAfter: number;
+  rankName: string;
+  causeOfDeath?: string;
+  isOfflineBots: boolean;
+}
+
 export interface SaveData {
   version: number;
   playerName: string;
@@ -157,6 +288,89 @@ export interface SaveData {
   lastDecayCheckAt: number;
   lastDecayAmount: number;
   settings: GameSettings;
+  // v2 Battle Royale Shooter progression (additive migration)
+  selectedCharacter: CharacterId;
+  unlockedCharacters: CharacterId[];
+  selectedMode: GameModeId;
+  favoriteLoadout: string[];
+  brStats: BrMatchStats;
+  // v2 additive character customization
+  outfit: CharacterOutfit;
+}
+
+export interface KillFeedItem {
+  id: number;
+  killer: string;
+  victim: string;
+  weapon: string;
+  isMonster: boolean;
+  isLocalKill: boolean;
+  ttl: number;
+}
+
+export interface BrHudSnapshot {
+  mode: GameModeId;
+  phase: 'active' | 'ended';
+  aliveCount: number;
+  totalPlayers: number;
+  monstersAlive: number;
+  kills: number;
+  monsterKills: number;
+  damageDealt: number;
+  health: number;
+  maxHealth: number;
+  armor: number;
+  maxArmor: number;
+  armorLevel: number;
+  stamina: number;
+  maxStamina: number;
+  crouching: boolean;
+  sprinting: boolean;
+  aiming: boolean;
+  reloading: boolean;
+  reloadProgress: number; // 0..1
+  inCover: boolean;
+  downedTeammate: { id: string; name: string; dist: number; reviveProgress: number } | null;
+  teammates: Array<{ id: string; name: string; hp: number; maxHp: number; downed: boolean; alive: boolean; x: number; z: number }>;
+  weaponSlots: Array<{ weaponId: string; name: string; shortName: string; ammoInMag: number; magSize: number; reserve: number; attachments: AttachmentType[]; category: WeaponCategory; rarity: LootRarity } | null>;
+  activeSlot: number;
+  grenades: number;
+  medkits: number;
+  ghostSalt: number;
+  diamondCarried: boolean;
+  diamondValue: number;
+  ghostCoresEarned: number;
+  skillName: string;
+  skillCooldown: number;
+  skillMaxCooldown: number;
+  skillActive: boolean;
+  hitMarker: number; // 0..1
+  killMarker: number; // 0..1
+  hurtFlash: number; // 0..1
+  outsideZone: boolean;
+  zonePhase: number;
+  zoneRadius: number;
+  zoneNextRadius: number;
+  zoneCenterX: number;
+  zoneCenterZ: number;
+  zoneTimer: number;
+  zoneShrinking: boolean;
+  districtName: string;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  cameraMode: CameraMode;
+  promptText: string;
+  promptSubtext: string;
+  canInteract: boolean;
+  toastText: string;
+  elapsedSeconds: number;
+  killFeed: KillFeedItem[];
+  radarEntities: Array<{ x: number; z: number; kind: 'enemy' | 'monster' | 'boss' | 'teammate' | 'airdrop' | 'loot' | 'diamond'; label?: string }>;
+  airdropActive: boolean;
+  airdropTimer: number;
+  bossInfo: { name: string; hp: number; maxHp: number; dist: number } | null;
+  isOfflineBots: boolean;
 }
 
 export interface LiveHudSnapshot {

@@ -1,6 +1,7 @@
 import {
   DAILY_DECAY_RATE,
   DEFAULT_SETTINGS,
+  getSeasonTier,
   getUpgradeCost,
   INACTIVITY_GRACE_MS,
   MAX_UPGRADE_LEVEL,
@@ -8,14 +9,43 @@ import {
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
 } from './constants';
+import { CHARACTER_MAP } from './characters';
 import type {
   ActiveRunState,
+  BrMatchStats,
+  BrMatchSummary,
+  CharacterId,
+  CharacterOutfit,
+  GameModeId,
   GameSettings,
   ItemId,
+  OutfitBackpackStyle,
+  OutfitHeadgearStyle,
+  OutfitJacketStyle,
   RunSummary,
   SaveData,
   UpgradeKey,
 } from './types';
+
+export const DEFAULT_CHARACTER_OUTFIT: CharacterOutfit = {
+  jacket: 'tactical_coat',
+  headgear: 'none',
+  backpack: 'field_pack',
+  dyeColor: '#2d3b46',
+};
+
+function createDefaultBrStats(): BrMatchStats {
+  return {
+    matchesPlayed: 0,
+    wins: 0,
+    playerKills: 0,
+    monsterKills: 0,
+    totalDamage: 0,
+    topTenFinishes: 0,
+    seasonXp: 0,
+    seasonTier: 'Drifter Bronze',
+  };
+}
 
 function createDefaultInventory(): Record<ItemId, number> {
   return {
@@ -80,6 +110,12 @@ export function createInitialSave(now = Date.now()): SaveData {
     lastDecayCheckAt: now,
     lastDecayAmount: 0,
     settings: { ...DEFAULT_SETTINGS },
+    selectedCharacter: 'vex',
+    unlockedCharacters: ['vex', 'mara'],
+    selectedMode: 'br_solo',
+    favoriteLoadout: ['ash_carbine', 'grim_shotty', 'ward_pistol'],
+    brStats: createDefaultBrStats(),
+    outfit: { ...DEFAULT_CHARACTER_OUTFIT },
   };
 }
 
@@ -125,15 +161,29 @@ function sanitizeSave(raw: unknown): SaveData {
       0.3,
       2.0
     ),
+    adsSensitivity: sanitizeNumber(
+      obj.settings?.adsSensitivity,
+      DEFAULT_SETTINGS.adsSensitivity,
+      0.3,
+      1.5
+    ),
     cameraMode:
       obj.settings?.cameraMode === 'first-person' ? 'first-person' : 'third-person',
     touchMode:
       obj.settings?.touchMode === 'always' || obj.settings?.touchMode === 'off'
         ? obj.settings.touchMode
         : 'auto',
+    touchScale: sanitizeNumber(obj.settings?.touchScale, DEFAULT_SETTINGS.touchScale, 0.8, 1.25),
     masterVolume: sanitizeNumber(obj.settings?.masterVolume, DEFAULT_SETTINGS.masterVolume, 0, 1),
     sfxVolume: sanitizeNumber(obj.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0, 1),
     muted: Boolean(obj.settings?.muted),
+    dayNightMode:
+      obj.settings?.dayNightMode === 'dusk' ||
+      obj.settings?.dayNightMode === 'foggy_dawn' ||
+      obj.settings?.dayNightMode === 'day' ||
+      obj.settings?.dayNightMode === 'storm'
+        ? obj.settings.dayNightMode
+        : 'night',
   };
 
   const settledRunIds = Array.isArray(obj.settledRunIds)
@@ -211,6 +261,73 @@ function sanitizeSave(raw: unknown): SaveData {
     lastDecayCheckAt: sanitizeNumber(obj.lastDecayCheckAt, Date.now(), 0, Date.now() + 86400000),
     lastDecayAmount: Math.floor(sanitizeNumber(obj.lastDecayAmount, 0, 0, 1_000_000)),
     settings,
+    selectedCharacter:
+      obj.selectedCharacter === 'vex' ||
+      obj.selectedCharacter === 'mara' ||
+      obj.selectedCharacter === 'kael' ||
+      obj.selectedCharacter === 'dante'
+        ? obj.selectedCharacter
+        : 'vex',
+    unlockedCharacters: Array.isArray(obj.unlockedCharacters)
+      ? Array.from(
+          new Set<CharacterId>([
+            'vex',
+            'mara',
+            ...obj.unlockedCharacters.filter(
+              (c): c is CharacterId => c === 'vex' || c === 'mara' || c === 'kael' || c === 'dante'
+            ),
+          ])
+        )
+      : ['vex', 'mara'],
+    selectedMode:
+      obj.selectedMode === 'br_solo' ||
+      obj.selectedMode === 'br_duo' ||
+      obj.selectedMode === 'br_squad' ||
+      obj.selectedMode === 'ghost_hunt' ||
+      obj.selectedMode === 'boss_survival' ||
+      obj.selectedMode === 'training' ||
+      obj.selectedMode === 'ranked_survival' ||
+      obj.selectedMode === 'hospital_extraction'
+        ? obj.selectedMode
+        : 'br_solo',
+    favoriteLoadout: Array.isArray(obj.favoriteLoadout)
+      ? obj.favoriteLoadout.filter((w): w is string => typeof w === 'string').slice(0, 3)
+      : ['ash_carbine', 'grim_shotty', 'ward_pistol'],
+    brStats: (() => {
+      const b = (obj.brStats ?? {}) as Partial<BrMatchStats>;
+      const seasonXp = Math.floor(sanitizeNumber(b.seasonXp, 0, 0, 10_000_000));
+      return {
+        matchesPlayed: Math.floor(sanitizeNumber(b.matchesPlayed, 0, 0, 1_000_000)),
+        wins: Math.floor(sanitizeNumber(b.wins, 0, 0, 1_000_000)),
+        playerKills: Math.floor(sanitizeNumber(b.playerKills, 0, 0, 10_000_000)),
+        monsterKills: Math.floor(sanitizeNumber(b.monsterKills, 0, 0, 10_000_000)),
+        totalDamage: Math.floor(sanitizeNumber(b.totalDamage, 0, 0, 100_000_000)),
+        topTenFinishes: Math.floor(sanitizeNumber(b.topTenFinishes, 0, 0, 1_000_000)),
+        seasonXp,
+        seasonTier: getSeasonTier(seasonXp),
+      };
+    })(),
+    outfit: (() => {
+      const o = (obj.outfit ?? {}) as Partial<CharacterOutfit>;
+      const validJackets: OutfitJacketStyle[] = ['tactical_coat', 'ranger_vest', 'urban_hoodie'];
+      const validHeadgear: OutfitHeadgearStyle[] = ['none', 'combat_helmet', 'boonie_hat', 'gas_mask', 'bandana_mask'];
+      const validBackpacks: OutfitBackpackStyle[] = ['none', 'field_pack', 'assault_rig', 'medic_bag'];
+      const dye = typeof o.dyeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.dyeColor)
+        ? o.dyeColor
+        : DEFAULT_CHARACTER_OUTFIT.dyeColor;
+      return {
+        jacket: validJackets.includes(o.jacket as OutfitJacketStyle)
+          ? (o.jacket as OutfitJacketStyle)
+          : DEFAULT_CHARACTER_OUTFIT.jacket,
+        headgear: validHeadgear.includes(o.headgear as OutfitHeadgearStyle)
+          ? (o.headgear as OutfitHeadgearStyle)
+          : DEFAULT_CHARACTER_OUTFIT.headgear,
+        backpack: validBackpacks.includes(o.backpack as OutfitBackpackStyle)
+          ? (o.backpack as OutfitBackpackStyle)
+          : DEFAULT_CHARACTER_OUTFIT.backpack,
+        dyeColor: dye,
+      };
+    })(),
   };
 }
 
@@ -496,8 +613,210 @@ export function updateSettings(save: SaveData, patch: Partial<GameSettings>): Sa
     settings: {
       ...save.settings,
       ...patch,
+      cameraSensitivity: sanitizeNumber(
+        patch.cameraSensitivity ?? save.settings.cameraSensitivity,
+        1.0,
+        0.3,
+        2.0
+      ),
+      adsSensitivity: sanitizeNumber(
+        patch.adsSensitivity ?? save.settings.adsSensitivity,
+        0.65,
+        0.3,
+        1.5
+      ),
+      touchScale: sanitizeNumber(
+        patch.touchScale ?? save.settings.touchScale,
+        1.0,
+        0.8,
+        1.25
+      ),
+      masterVolume: sanitizeNumber(patch.masterVolume ?? save.settings.masterVolume, 0.75, 0, 1),
+      sfxVolume: sanitizeNumber(patch.sfxVolume ?? save.settings.sfxVolume, 0.85, 0, 1),
     },
   };
   persistSave(nextSave);
   return nextSave;
 }
+
+export function selectCharacter(save: SaveData, id: CharacterId): SaveData {
+  if (!save.unlockedCharacters.includes(id)) return save;
+  const next = { ...save, selectedCharacter: id };
+  persistSave(next);
+  return next;
+}
+
+export function unlockCharacter(save: SaveData, id: CharacterId): SaveData | null {
+  if (save.unlockedCharacters.includes(id)) return save;
+  const def = CHARACTER_MAP[id];
+  if (!def || save.ghostCores < def.unlockCostCores) return null;
+  const next: SaveData = {
+    ...save,
+    ghostCores: save.ghostCores - def.unlockCostCores,
+    unlockedCharacters: [...save.unlockedCharacters, id],
+    selectedCharacter: id,
+  };
+  persistSave(next);
+  return next;
+}
+
+export function selectMode(save: SaveData, mode: GameModeId): SaveData {
+  const next = { ...save, selectedMode: mode };
+  persistSave(next);
+  return next;
+}
+
+export function updateOutfit(save: SaveData, patch: Partial<CharacterOutfit>): SaveData {
+  const dye = patch.dyeColor && /^#[0-9a-fA-F]{6}$/.test(patch.dyeColor)
+    ? patch.dyeColor
+    : save.outfit.dyeColor;
+  const next: SaveData = {
+    ...save,
+    outfit: {
+      ...save.outfit,
+      ...patch,
+      dyeColor: dye,
+    },
+    lastPlayedAt: Date.now(),
+  };
+  persistSave(next);
+  return next;
+}
+
+export function settleBrMatch(
+  save: SaveData,
+  params: {
+    matchId: string;
+    mode: GameModeId;
+    placement: number;
+    totalPlayers: number;
+    victory: boolean;
+    playerKills: number;
+    monsterKills: number;
+    damageDealt: number;
+    survivalSeconds: number;
+    headshots: number;
+    revives: number;
+    diamondCarried: boolean;
+    diamondValue: number;
+    ghostCoresEarned: number;
+    xpEarned: number;
+    causeOfDeath?: string;
+    isOfflineBots: boolean;
+  }
+): { save: SaveData; summary: BrMatchSummary } {
+  const rankBefore = save.rank;
+  if (save.settledRunIds.includes(params.matchId)) {
+    return {
+      save,
+      summary: {
+        matchId: params.matchId,
+        mode: params.mode,
+        placement: params.placement,
+        totalPlayers: params.totalPlayers,
+        victory: params.victory,
+        playerKills: params.playerKills,
+        monsterKills: params.monsterKills,
+        damageDealt: params.damageDealt,
+        survivalSeconds: params.survivalSeconds,
+        headshots: params.headshots,
+        revives: params.revives,
+        xpEarned: 0,
+        ghostCoresEarned: 0,
+        diamondRetained: 0,
+        diamondLost: 0,
+        rankBefore,
+        rankAfter: rankBefore,
+        rankName: getRankForXp(save.xp).name,
+        causeOfDeath: params.causeOfDeath,
+        isOfflineBots: params.isOfflineBots,
+      },
+    };
+  }
+
+  const safeDiamond = Math.floor(sanitizeNumber(params.diamondValue, 0, 0, 5000));
+  let diamondRetained = 0;
+  let diamondLost = 0;
+  if (params.diamondCarried && safeDiamond > 0) {
+    if (params.victory) {
+      diamondRetained = safeDiamond;
+    } else {
+      diamondRetained = Math.floor(safeDiamond * 0.5);
+      diamondLost = safeDiamond - diamondRetained;
+    }
+  }
+
+  const safeXp = Math.floor(sanitizeNumber(params.xpEarned, 0, 0, 8000));
+  const safeCores = Math.floor(sanitizeNumber(params.ghostCoresEarned, 0, 0, 3000));
+  const safeTime = Math.floor(sanitizeNumber(params.survivalSeconds, 0, 0, 100000));
+  const safeKills = Math.floor(sanitizeNumber(params.playerKills, 0, 0, 100));
+  const safeMonsterKills = Math.floor(sanitizeNumber(params.monsterKills, 0, 0, 500));
+  const safeDamage = Math.floor(sanitizeNumber(params.damageDealt, 0, 0, 200000));
+
+  const nextXp = save.xp + safeXp;
+  const nextRankDef = getRankForXp(nextXp);
+  let rankBonusCores = 0;
+  for (const r of RANK_TABLE) {
+    if (r.rank > rankBefore && r.rank <= nextRankDef.rank) {
+      rankBonusCores += r.coreReward;
+    }
+  }
+
+  const totalCores = safeCores + rankBonusCores;
+  const nextSeasonXp = save.brStats.seasonXp + safeXp;
+  const countedAsBr = params.mode !== 'training';
+
+  const nextSave: SaveData = {
+    ...save,
+    xp: nextXp,
+    rank: nextRankDef.rank,
+    ghostCores: save.ghostCores + totalCores,
+    diamondWallet: save.diamondWallet + diamondRetained,
+    totalDiamondsLost: save.totalDiamondsLost + diamondLost,
+    runsCompleted: save.runsCompleted + (params.victory ? 1 : 0),
+    runsFailed: save.runsFailed + (!params.victory && countedAsBr ? 1 : 0),
+    bestSurvivalSeconds: Math.max(save.bestSurvivalSeconds, safeTime),
+    settledRunIds: [...save.settledRunIds, params.matchId].slice(-200),
+    lastPlayedAt: Date.now(),
+    brStats: {
+      matchesPlayed: save.brStats.matchesPlayed + (countedAsBr ? 1 : 0),
+      wins: save.brStats.wins + (params.victory && countedAsBr ? 1 : 0),
+      playerKills: save.brStats.playerKills + safeKills,
+      monsterKills: save.brStats.monsterKills + safeMonsterKills,
+      totalDamage: save.brStats.totalDamage + safeDamage,
+      topTenFinishes:
+        save.brStats.topTenFinishes + (countedAsBr && params.placement <= 10 ? 1 : 0),
+      seasonXp: nextSeasonXp,
+      seasonTier: getSeasonTier(nextSeasonXp),
+    },
+  };
+
+  persistSave(nextSave);
+
+  return {
+    save: nextSave,
+    summary: {
+      matchId: params.matchId,
+      mode: params.mode,
+      placement: params.placement,
+      totalPlayers: params.totalPlayers,
+      victory: params.victory,
+      playerKills: safeKills,
+      monsterKills: safeMonsterKills,
+      damageDealt: safeDamage,
+      survivalSeconds: safeTime,
+      headshots: Math.floor(sanitizeNumber(params.headshots, 0, 0, 200)),
+      revives: Math.floor(sanitizeNumber(params.revives, 0, 0, 50)),
+      xpEarned: safeXp,
+      ghostCoresEarned: totalCores,
+      diamondRetained,
+      diamondLost,
+      rankBefore,
+      rankAfter: nextRankDef.rank,
+      rankName: nextRankDef.name,
+      causeOfDeath: params.causeOfDeath,
+      isOfflineBots: params.isOfflineBots,
+    },
+  };
+}
+
