@@ -214,51 +214,49 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     group.add(curb);
   }
 
-  // === 2. WIDE 4-SLOT FREE FIRE-STYLE SQUAD SHOWCASE PODIUM ===
-  // Center hero slot (0) stays at (0, daisTopY, 0.25) so solo view frames tightly;
-  // slots 1, 2, 3 arc symmetrically around the platform for real connected squadmates.
+  // === 2. WIDE SYMMETRIC 4-SLOT FREE FIRE-STYLE SQUAD PODIUM ===
+  // All 4 positions stand side-by-side facing the camera directly in the CENTER of the screen,
+  // visible cleanly from head to feet with zero overlap or cut-offs.
   const squadSlots: THREE.Vector3[] = [
-    new THREE.Vector3(0, daisTopY, 0.28),
-    new THREE.Vector3(-1.82, daisTopY, -0.32),
-    new THREE.Vector3(1.82, daisTopY, -0.32),
-    new THREE.Vector3(-3.35, daisTopY, -0.95),
+    new THREE.Vector3(-2.34, daisTopY, 0.08),
+    new THREE.Vector3(-0.78, daisTopY, 0.34),
+    new THREE.Vector3(0.78, daisTopY, 0.34),
+    new THREE.Vector3(2.34, daisTopY, 0.08),
   ];
 
-  // Wide curved concrete stage deck supporting all 4 squad slots cleanly
-  const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(4.55, 4.9, daisTopY, 40)), darkConcreteMat);
-  daisBase.scale.set(1.06, 1, 0.72);
-  daisBase.position.set(-0.32, daisTopY * 0.5, -0.18);
+  // Wide curved dark stone/concrete showcase platform centered at (0, 0, 0.1)
+  const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(4.4, 4.78, daisTopY, 44)), darkConcreteMat);
+  daisBase.scale.set(1.16, 1, 0.62);
+  daisBase.position.set(0, daisTopY * 0.5, 0.08);
   daisBase.receiveShadow = true;
   daisBase.castShadow = true;
   group.add(daisBase);
 
-  const daisTop = new THREE.Mesh(track(new THREE.CylinderGeometry(4.28, 4.35, 0.04, 40)), concreteMat);
-  daisTop.scale.set(1.06, 1, 0.72);
-  daisTop.position.set(-0.32, daisTopY - 0.01, -0.18);
+  const daisTop = new THREE.Mesh(track(new THREE.CylinderGeometry(4.18, 4.24, 0.04, 44)), concreteMat);
+  daisTop.scale.set(1.16, 1, 0.62);
+  daisTop.position.set(0, daisTopY - 0.01, 0.08);
   daisTop.receiveShadow = true;
   group.add(daisTop);
 
-  // Subtle curved outer tactical trim
+  // Subtle gold/muted-amber outer stage trim
   const daisRing = new THREE.Mesh(
-    track(new THREE.RingGeometry(4.12, 4.24, 48)),
-    track(new THREE.MeshBasicMaterial({ color: 0xe68a2e, side: THREE.DoubleSide, transparent: true, opacity: 0.42 }))
+    track(new THREE.RingGeometry(4.06, 4.16, 48)),
+    track(new THREE.MeshBasicMaterial({ color: 0xd4a437, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }))
   );
   daisRing.rotation.x = -Math.PI / 2;
-  daisRing.scale.set(1.06, 0.72, 1);
-  daisRing.position.set(-0.32, daisTopY + 0.014, -0.18);
+  daisRing.scale.set(1.16, 0.62, 1);
+  daisRing.position.set(0, daisTopY + 0.014, 0.08);
   group.add(daisRing);
 
-  // Helipad 'H' stripes on leader slot (slot 0)
-  const hMat = track(new THREE.MeshBasicMaterial({ color: 0xe4e8eb, transparent: true, opacity: 0.42 }));
-  const hBarL = new THREE.Mesh(track(new THREE.PlaneGeometry(0.12, 0.85)), hMat);
-  hBarL.rotation.x = -Math.PI / 2;
-  hBarL.position.set(-0.3, daisTopY + 0.015, 0.28);
-  const hBarR = hBarL.clone();
-  hBarR.position.x = 0.3;
-  const hCross = new THREE.Mesh(track(new THREE.PlaneGeometry(0.6, 0.12)), hMat);
-  hCross.rotation.x = -Math.PI / 2;
-  hCross.position.set(0, daisTopY + 0.015, 0.28);
-  group.add(hBarL, hBarR, hCross);
+  // Subtle front red tactical warning accent strip on stage edge
+  const accentArc = new THREE.Mesh(
+    track(new THREE.RingGeometry(3.86, 3.92, 32, 1, Math.PI * 0.15, Math.PI * 0.7)),
+    track(new THREE.MeshBasicMaterial({ color: 0xc23030, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }))
+  );
+  accentArc.rotation.x = -Math.PI / 2;
+  accentArc.scale.set(1.16, 0.62, 1);
+  accentArc.position.set(0, daisTopY + 0.015, 0.08);
+  group.add(accentArc);
 
   // Individual tactical standing rings for each of the 4 real squad slots
   const slotRingMats: THREE.MeshBasicMaterial[] = [];
@@ -322,10 +320,104 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
   // Subtle perimeter puck lights on stage edge
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-    const lamp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.1, 0.06, 8)), yellowPaint);
-    lamp.position.set(-0.32 + Math.cos(a) * 4.42, daisTopY + 0.02, -0.18 + Math.sin(a) * 3.0);
+    const lamp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.075, 0.095, 0.055, 8)), yellowPaint);
+    lamp.position.set(Math.cos(a) * 4.78, daisTopY + 0.02, 0.08 + Math.sin(a) * 2.58);
     group.add(lamp);
   }
+
+  // === 2B. HAUNTED BANGLADESHI ZAMINDAR MANSION FACADE (Background centerpiece!) ===
+  const mansion = new THREE.Group();
+  mansion.position.set(0, 0, -9.2);
+  const mansionPlasterMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x5c4338, map: brickColor, bumpMap: brickBump, bumpScale: 0.07, roughness: 0.94, metalness: 0.04 })
+  );
+  const trimStoneMat = track(new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.9, metalness: 0.06 }));
+  const lanternGlowMat = track(new THREE.MeshStandardMaterial({ color: 0xffc66d, emissive: 0xff8a2b, emissiveIntensity: 2.8 }));
+  const darkVoidMat = track(new THREE.MeshBasicMaterial({ color: 0x090b0f }));
+
+  // Raised stone plinth + central entrance stairs
+  const plinth = new THREE.Mesh(track(new THREE.BoxGeometry(17.5, 0.75, 5.2)), trimStoneMat);
+  plinth.position.set(0, 0.375, 0);
+  plinth.receiveShadow = true;
+  mansion.add(plinth);
+  for (let st = 0; st < 3; st++) {
+    const step = new THREE.Mesh(track(new THREE.BoxGeometry(5.6 + st * 0.5, 0.22, 0.55)), darkConcreteMat);
+    step.position.set(0, 0.11 + (2 - st) * 0.21, 2.75 + st * 0.48);
+    step.receiveShadow = true;
+    mansion.add(step);
+  }
+
+  // Main two-story colonial brick structure
+  const mainWall = new THREE.Mesh(track(new THREE.BoxGeometry(16.4, 7.6, 4.0)), mansionPlasterMat);
+  mainWall.position.set(0, 4.55, -0.5);
+  mainWall.castShadow = true;
+  mainWall.receiveShadow = true;
+  mansion.add(mainWall);
+
+  // Horizontal cornice bands & weathered roof parapet
+  [4.35, 8.35].forEach((cy) => {
+    const band = new THREE.Mesh(track(new THREE.BoxGeometry(17.2, 0.36, 4.65)), trimStoneMat);
+    band.position.set(0, cy, -0.35);
+    mansion.add(band);
+  });
+  const pediment = new THREE.Mesh(track(new THREE.BoxGeometry(6.2, 1.35, 0.55)), mansionPlasterMat);
+  pediment.position.set(0, 9.15, 1.55);
+  mansion.add(pediment);
+
+  // Grand arched front doorway + recessed windows (ground + upper floor)
+  const doorway = new THREE.Mesh(track(new THREE.BoxGeometry(2.5, 3.2, 0.2)), darkVoidMat);
+  doorway.position.set(0, 2.35, 1.52);
+  mansion.add(doorway);
+  const windowXs = [-5.6, -3.1, 3.1, 5.6];
+  windowXs.forEach((wx, idx) => {
+    // Ground floor arched dark window
+    const gw = new THREE.Mesh(track(new THREE.BoxGeometry(1.25, 2.15, 0.18)), darkVoidMat);
+    gw.position.set(wx, 2.55, 1.52);
+    mansion.add(gw);
+    // Upper floor window (one subtly lit amber for haunting focal depth)
+    const uwMat = idx === 1 ? track(new THREE.MeshBasicMaterial({ color: 0x6b3a18 })) : darkVoidMat;
+    const uw = new THREE.Mesh(track(new THREE.BoxGeometry(1.18, 1.95, 0.18)), uwMat);
+    uw.position.set(wx, 6.25, 1.52);
+    mansion.add(uw);
+  });
+  const centerUpperWin = new THREE.Mesh(track(new THREE.BoxGeometry(1.6, 2.1, 0.18)), darkVoidMat);
+  centerUpperWin.position.set(0, 6.3, 1.52);
+  mansion.add(centerUpperWin);
+
+  // 6 classic Bengali colonial veranda columns supporting upper balcony
+  [-6.9, -4.3, -1.75, 1.75, 4.3, 6.9].forEach((px) => {
+    const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.3, 3.65, 10)), trimStoneMat);
+    col.position.set(px, 2.55, 2.22);
+    col.castShadow = true;
+    mansion.add(col);
+    const upperCol = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 0.22, 3.8, 10)), trimStoneMat);
+    upperCol.position.set(px, 6.45, 2.22);
+    upperCol.castShadow = true;
+    mansion.add(upperCol);
+  });
+
+  // Upper veranda iron railing
+  const railBar = new THREE.Mesh(track(new THREE.BoxGeometry(14.4, 0.08, 0.08)), rustSteelMat);
+  railBar.position.set(0, 5.25, 2.25);
+  mansion.add(railBar);
+
+  // Twin hanging flickering courtyard oil lanterns flanking the mansion entrance
+  const mansionLanternLights: THREE.PointLight[] = [];
+  [-2.05, 2.05].forEach((lx) => {
+    const lampBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.34, 0.24)), lanternGlowMat);
+    lampBox.position.set(lx, 3.3, 2.52);
+    mansion.add(lampBox);
+    const pt = new THREE.PointLight(0xff8e2e, 14, 15, 1.6);
+    pt.position.set(lx, 3.2, 2.95);
+    mansion.add(pt);
+    mansionLanternLights.push(pt);
+  });
+
+  // Ambient eerie muted crimson interior hallway glow behind main mansion door
+  const crimsonDoorLight = new THREE.PointLight(0x9e2424, 9, 10, 1.7);
+  crimsonDoorLight.position.set(0, 2.4, 1.25);
+  mansion.add(crimsonDoorLight);
+  group.add(mansion);
 
   // === 3. DETAILED ARMORED TACTICAL SUV (Left-rear framing!) ===
   const suv = new THREE.Group();
@@ -707,14 +799,18 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
   const mistPoints = new THREE.Points(mistGeo, mistMat);
   group.add(mistPoints);
 
-  // Crisp 3-point warm/cool studio showcase rig on survivor dais
-  const daisKey = new THREE.SpotLight(0xfff1dc, 28, 20, 0.58, 0.6, 1.15);
-  daisKey.position.set(2.9, 5.4, 4.4);
-  daisKey.target.position.set(0, 1.0, 0);
+  // Crisp 3-point warm/cool studio showcase rig lighting all 4 full-body squad positions
+  const daisKey = new THREE.SpotLight(0xffe8c7, 36, 24, 0.72, 0.55, 1.1);
+  daisKey.position.set(3.4, 6.2, 5.8);
+  daisKey.target.position.set(0, 1.0, 0.15);
   group.add(daisKey, daisKey.target);
 
-  const daisRim = new THREE.PointLight(0x6bb8d9, 10, 12, 1.5);
-  daisRim.position.set(-2.3, 2.7, -2.6);
+  const daisFill = new THREE.PointLight(0x88b4d8, 12, 16, 1.4);
+  daisFill.position.set(-4.6, 3.2, 4.4);
+  group.add(daisFill);
+
+  const daisRim = new THREE.PointLight(0x6bb8d9, 14, 14, 1.4);
+  daisRim.position.set(0, 3.4, -3.2);
   group.add(daisRim);
 
   const baseFlagPos = flagGeo.attributes.position.array.slice() as Float32Array;
@@ -728,10 +824,15 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     // Spin generator exhaust fan smoothly
     genFan.rotation.z -= dt * 11.5;
 
-    // Flicker campfire
+    // Flicker campfire & mansion colonial lanterns
     const f = 0.85 + Math.sin(elapsed * 14.5) * 0.12 + Math.cos(elapsed * 23.1) * 0.08;
     fireLight.intensity = 16 * f;
     flame.scale.set(0.9 + f * 0.18, 0.8 + f * 0.35, 0.9 + f * 0.18);
+    mansionLanternLights.forEach((lt, i) => {
+      const lf = 0.88 + Math.sin(elapsed * 9.5 + i * 2.1) * 0.11 + Math.cos(elapsed * 17.3 + i) * 0.06;
+      lt.intensity = 14 * lf;
+    });
+    crimsonDoorLight.intensity = 7.5 + Math.sin(elapsed * 1.9) * 2.5;
 
     // Float embers upward with frame-rate independent swirl
     const ePos = emberGeo.attributes.position as THREE.BufferAttribute;

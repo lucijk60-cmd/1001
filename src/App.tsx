@@ -1,35 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award,
-  Backpack,
-  Crosshair,
-  Download,
-  Globe,
-  Info,
-  Maximize2,
-  Play,
   RotateCcw,
-  Settings,
-  Shield,
-  Skull,
-  Smartphone,
-  TrendingUp,
-  Users,
   X,
 } from 'lucide-react';
 import { BrMapModal } from './components/BrMapModal';
 import { CharacterModal } from './components/CharacterModal';
 import { CreditsModal } from './components/CreditsModal';
+import { CustomHudEditor } from './components/CustomHudEditor';
+import {
+  FreeFireLobbyOverlay,
+  type ProjectedLobbySlot,
+} from './components/FreeFireLobbyOverlay';
 import { GameHud } from './components/GameHud';
 import { InventoryModal } from './components/InventoryModal';
 import { LoadoutModal } from './components/LoadoutModal';
 import { MapModal } from './components/MapModal';
 import { MatchSummaryModal } from './components/MatchSummaryModal';
+import { ModeSelectModal } from './components/ModeSelectModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { RunSummaryModal } from './components/RunSummaryModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShooterHud } from './components/ShooterHud';
-import { SquadLobbyPanel } from './components/SquadLobbyPanel';
 import { TouchControls } from './components/TouchControls';
 import { BattleRoyaleEngine } from './game/brEngine';
 import { CHARACTER_MAP } from './game/characters';
@@ -48,6 +39,7 @@ import {
   persistSave,
   purchaseUpgrade,
   resetSave,
+  saveHudLayout,
   selectCharacter,
   selectMode,
   settleBrMatch,
@@ -55,6 +47,7 @@ import {
   startNewActiveRun,
   unlockCharacter,
   updateOutfit,
+  updatePlayerName,
   updateSettings,
 } from './game/saveSystem';
 import type {
@@ -115,6 +108,8 @@ export default function App() {
   squadRoomRef.current = squadRoom;
   const [chatMessages, setChatMessages] = useState<SquadChatMessage[]>([]);
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [projectedSlots, setProjectedSlots] = useState<ProjectedLobbySlot[]>([]);
+  const [localReadySolo, setLocalReadySolo] = useState(false);
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -164,6 +159,32 @@ export default function App() {
       window.removeEventListener('orientationchange', updateDevice);
     };
   }, []);
+
+  // Automatically attempt landscape orientation lock & immersive view on first mobile gesture (no root required)
+  useEffect(() => {
+    if (!isTouchDevice) return;
+    let tried = false;
+    const lockLandscapeOnGesture = () => {
+      if (tried) return;
+      tried = true;
+      const orientation = window.screen.orientation as unknown as {
+        lock?: (o: string) => Promise<void>;
+      };
+      orientation?.lock?.('landscape').catch(() => {});
+    };
+    window.addEventListener('pointerdown', lockLandscapeOnGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', lockLandscapeOnGesture);
+    };
+  }, [isTouchDevice]);
+
+  // Keep remote WebRTC voice audio volume synchronized with settings
+  useEffect(() => {
+    const vol = save.settings.muted ? 0 : save.settings.masterVolume * save.settings.voiceVolume;
+    voiceAudiosRef.current.forEach((audio) => {
+      audio.volume = Math.max(0, Math.min(1, vol));
+    });
+  }, [save.settings.muted, save.settings.masterVolume, save.settings.voiceVolume]);
 
   // Close open modals with Escape key even when in the lobby or summary screens
   useEffect(() => {
@@ -267,6 +288,10 @@ export default function App() {
         voiceAudiosRef.current.set(peerId, audio);
       }
       audio.srcObject = ev.streams[0];
+      const v = saveRef.current.settings.muted
+        ? 0
+        : saveRef.current.settings.masterVolume * saveRef.current.settings.voiceVolume;
+      audio.volume = Math.max(0, Math.min(1, v));
       void audio.play().catch(() => {});
     };
     pc.onconnectionstatechange = () => {
@@ -537,6 +562,9 @@ export default function App() {
         },
         onLoadProgress: (pct, label) => {
           setLoadState({ active: pct < 100, pct, label });
+        },
+        onLobbySlotsProjected: (slots) => {
+          setProjectedSlots(slots);
         },
       });
       brEngineRef.current = engine;
@@ -964,6 +992,18 @@ export default function App() {
     commitSave(updateSettings(saveRef.current, patch));
   };
 
+  const handlePlayerNameChange = (name: string) => {
+    const next = updatePlayerName(saveRef.current, name);
+    commitSave(next);
+    if (squadRoomRef.current) {
+      mpClientRef.current?.send({
+        type: 'room:character',
+        characterId: next.selectedCharacter,
+        playerName: next.playerName,
+      });
+    }
+  };
+
   const handleResetSave = () => {
     const fresh = resetSave();
     commitSave(fresh);
@@ -1006,212 +1046,50 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== BATTLE ROYALE HORROR LOBBY ==================== */}
+      {/* ==================== FREE FIRE-STYLE 3D MULTIPLAYER LOBBY ==================== */}
       {screen === 'menu' && (
-        <div className="fixed inset-0 z-10 flex flex-col justify-between px-safe pt-safe pb-safe sm:p-6 md:p-8">
-          {/* Top Bar: Identity, Wallet, Rank & Utility Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="font-display text-2xl font-semibold tracking-wider text-white sm:text-3xl leading-none whitespace-nowrap">
-                DON&apos;T LOOK BEHIND
-              </h1>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#a3aebf]">
-                <span>Rank {rankDef.rank} · {rankDef.name}</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-amber-300/95">{save.brStats.seasonTier}</span>
-                <span aria-hidden="true">·</span>
-                <span className={mpStatus === 'connected' ? 'text-emerald-300' : 'text-[#cbd5e1]'}>
-                  {mpStatus === 'connected'
-                    ? `Server Live${onlineCount > 0 ? ` (${onlineCount} online)` : ''} · AI Fill`
-                    : 'Offline AI Mode'}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <div className="flex items-center gap-2 font-mono-num text-[#e2e8f0] pr-1">
-                <span className="text-cyan-200 whitespace-nowrap">{save.diamondWallet} Diamonds</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="text-[#7fe4f2] whitespace-nowrap">{save.ghostCores} Cores</span>
-              </div>
-              <button
-                type="button"
-                onClick={toggleMobileRouteMode}
-                aria-label="Toggle Mobile Mode"
-                title="Mobile Touch Mode (/mobile)"
-                className={`flex h-10 items-center gap-1.5 border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
-                  isMobileRoute
-                    ? 'border-emerald-400/60 bg-[#0b211a]/92 text-emerald-200'
-                    : 'border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white'
-                }`}
-              >
-                <Smartphone className="h-4 w-4 shrink-0" />
-                <span className="hidden sm:inline">{isMobileRoute ? 'Mobile On' : 'Mobile'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void toggleMobileFullscreen()}
-                aria-label="Fullscreen"
-                title="Fullscreen and Landscape"
-                className="flex h-10 w-10 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white transition-colors"
-              >
-                <Maximize2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('credits')}
-                aria-label="About and architecture"
-                title="About & Architecture"
-                className="flex h-10 w-10 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white transition-colors"
-              >
-                <Info className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('settings')}
-                aria-label="Settings"
-                title="Settings"
-                className="flex h-10 w-10 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white transition-colors"
-              >
-                <Settings className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Middle Section: Left Tactical Nav (leaves center/right 3D survivor open) */}
-          <div className="my-auto flex items-center justify-between">
-            <nav className="flex w-40 flex-col gap-1.5 sm:w-48">
-              <button
-                type="button"
-                onClick={() => handleOpenModal('character')}
-                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2.5 text-left text-xs font-medium text-white hover:border-white/45"
-              >
-                <Users className="h-4 w-4 text-[#cbd5e1]" />
-                <div>
-                  <div className="leading-tight">Survivors</div>
-                  <div className="text-[10px] text-[#8e99aa]">{selectedCharDef.name}</div>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('weapons')}
-                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#e2e8f0] hover:border-amber-300/50"
-              >
-                <Crosshair className="h-4 w-4 text-amber-300" />
-                <span>Armory</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('upgrades')}
-                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#7fe4f2] hover:border-[#47c1d6]/60"
-              >
-                <TrendingUp className="h-4 w-4" />
-                <span>Upgrades (6)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('inventory')}
-                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#e2e8f0] hover:border-white/45"
-              >
-                <Backpack className="h-4 w-4 text-[#cbd5e1]" />
-                <span>Inventory</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('map')}
-                className="flex items-center gap-2.5 border border-white/15 bg-[#0a0d12]/88 px-3.5 py-2 text-left text-xs font-medium text-[#e2e8f0] hover:border-white/45"
-              >
-                <Globe className="h-4 w-4 text-[#cbd5e1]" />
-                <span>Map (Bangladesh)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenModal('multiplayer')}
-                className="flex items-center gap-2.5 border border-amber-400/25 bg-[#151109]/88 px-3.5 py-2 text-left text-xs font-medium text-amber-200 hover:border-amber-300/60"
-              >
-                <Shield className="h-4 w-4" />
-                <span>Multiplayer</span>
-              </button>
-
-              {!isInstalled && (isInstallable || isIOS) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isInstallable) void install();
-                    else if (isIOS) setShowIOSGuide(true);
-                  }}
-                  className="mt-1 flex items-center justify-center gap-2 border border-white/25 bg-[#121821]/92 py-2 text-xs font-medium text-white hover:border-white/50"
-                >
-                  <Download className="h-3.5 w-3.5" /> {isIOS ? 'Install on iPhone' : 'Install App'}
-                </button>
-              )}
-            </nav>
-          </div>
-
-          {/* Bottom Bar: 4-Slot Squad Lobby + Career Stats (left) + Mode Selector & PLAY CTA (right) */}
-          <div className="flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-end">
-            <div className="flex flex-col gap-2">
-              <SquadLobbyPanel
-                squadRoom={squadRoom}
-                localPlayerId={localPlayerId}
-                mpStatus={mpStatus}
-                voiceActive={voiceActive}
-                voiceMuted={voiceMuted}
-                voiceError={voiceError}
-                voicePeerCount={voicePeerCount}
-                chatMessages={chatMessages}
-                roomError={roomError}
-                onCreateRoom={handleCreateSquadRoom}
-                onJoinRoomByCode={handleJoinSquadByCode}
-                onMatchmake={handleRandomSquadMatch}
-                onLeaveRoom={handleLeaveSquadRoom}
-                onToggleReady={handleToggleSquadReady}
-                onStartSquadMatch={handleStartSquadMatch}
-                onToggleVoice={() => void handleToggleVoice()}
-                onToggleVoiceMute={handleToggleVoiceMute}
-                onSendChat={handleSendSquadChat}
-                onClearError={() => {
-                  setRoomError(null);
-                  setVoiceError(null);
-                }}
-              />
-              <div className="flex flex-wrap items-center gap-3 border border-white/10 bg-[#090c10]/85 px-3 py-1.5 text-[11px] font-mono-num text-[#94a3b8]">
-                <span className="flex items-center gap-1">
-                  <Award className="h-3.5 w-3.5 text-amber-300" /> Wins: {save.brStats.wins}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Skull className="h-3.5 w-3.5 text-[#ef4444]" /> Kills: {save.brStats.playerKills}
-                </span>
-                <span>Ghosts: {save.brStats.monsterKills}</span>
-                <span>Best: {save.bestSurvivalSeconds}s</span>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2 sm:w-64">
-              <button
-                type="button"
-                onClick={() => handleOpenModal('modes')}
-                className="flex items-center justify-between border border-white/25 bg-[#0d1117]/94 px-4 py-2.5 text-left text-xs hover:border-white/55"
-              >
-                <div>
-                  <div className="font-semibold text-white">{selectedModeDef.name}</div>
-                  <div className="text-[10px] text-[#94a3b8]">{selectedModeDef.playersLabel}</div>
-                </div>
-                <span className="border border-white/15 px-1.5 py-0.5 text-[9px] uppercase text-[#cbd5e1]">
-                  Change
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleLaunchMode(selectedModeDef.id)}
-                className="flex items-center justify-center gap-2 bg-[#c23030] py-3.5 font-display text-lg font-semibold tracking-widest text-white hover:bg-[#a62626]"
-              >
-                <Play className="h-5 w-5 fill-current" /> PLAY
-              </button>
-            </div>
-          </div>
-        </div>
+        <FreeFireLobbyOverlay
+          playerName={save.playerName || selectedCharDef.name}
+          rank={rankDef.rank}
+          rankName={rankDef.name}
+          diamondWallet={save.diamondWallet}
+          ghostCores={save.ghostCores}
+          selectedMode={save.selectedMode}
+          selectedCharName={selectedCharDef.name}
+          mpStatus={mpStatus}
+          onlineCount={onlineCount}
+          squadRoom={squadRoom}
+          localPlayerId={localPlayerId}
+          projectedSlots={projectedSlots}
+          localReadySolo={localReadySolo}
+          voiceActive={voiceActive}
+          voiceMuted={voiceMuted}
+          voiceError={voiceError}
+          voicePeerCount={voicePeerCount}
+          chatMessages={chatMessages}
+          roomError={roomError}
+          onOpenModal={handleOpenModal}
+          onOpenCharacterTab={(tab) => handleOpenModal(tab === 'upgrades' ? 'upgrades' : 'character')}
+          onCreateRoom={handleCreateSquadRoom}
+          onJoinRoomByCode={handleJoinSquadByCode}
+          onMatchmake={handleRandomSquadMatch}
+          onLeaveRoom={handleLeaveSquadRoom}
+          onToggleReady={() => {
+            if (squadRoomRef.current) handleToggleSquadReady();
+            else setLocalReadySolo((v) => !v);
+          }}
+          onStartMatch={() => {
+            if (squadRoomRef.current) handleStartSquadMatch();
+            else handleLaunchMode(selectedModeDef.id);
+          }}
+          onToggleVoice={() => void handleToggleVoice()}
+          onToggleVoiceMute={handleToggleVoiceMute}
+          onSendChat={handleSendSquadChat}
+          onClearError={() => {
+            setRoomError(null);
+            setVoiceError(null);
+          }}
+        />
       )}
 
       {/* ==================== IN-GAME HUD ==================== */}
@@ -1260,7 +1138,9 @@ export default function App() {
           visible={showTouchControls}
           shooterMode
           touchScale={save.settings.touchScale}
-          canInteract={brHud.canInteract || Boolean(brHud.downedTeammate)}
+          hudLayout={save.settings.hudLayouts[save.settings.activeHudLayoutId]}
+          canInteract={brHud.canInteract}
+          canRevive={Boolean(brHud.downedTeammate)}
           flashlightOn={false}
           crouching={brHud.crouching}
           ghostSenseReady={brHud.skillCooldown <= 0}
@@ -1273,8 +1153,10 @@ export default function App() {
           onToggleCrouch={() => brEngineRef.current?.toggleCrouch()}
           onJump={() => brEngineRef.current?.triggerJump()}
           onInteract={() => brEngineRef.current?.triggerInteract()}
+          onRevive={() => brEngineRef.current?.triggerInteract()}
           onToggleFlashlight={() => {}}
           onOpenInventory={() => handleOpenModal('inventory')}
+          onOpenMap={() => handleOpenModal('map')}
           onGhostSense={() => brEngineRef.current?.triggerSkill()}
           onFireChange={(f) => brEngineRef.current?.setFiring(f)}
           onToggleAim={() => brEngineRef.current?.toggleAim()}
@@ -1339,6 +1221,8 @@ export default function App() {
       {engineKind === 'hospital' && hospHud && (
         <TouchControls
           visible={showTouchControls}
+          touchScale={save.settings.touchScale}
+          hudLayout={save.settings.hudLayouts[save.settings.activeHudLayoutId]}
           canInteract={hospHud.canInteract}
           flashlightOn={hospHud.flashlightOn}
           crouching={hospHud.crouching}
@@ -1350,6 +1234,7 @@ export default function App() {
           onInteract={() => hospitalEngineRef.current?.triggerInteract()}
           onToggleFlashlight={() => hospitalEngineRef.current?.toggleFlashlight()}
           onOpenInventory={() => handleOpenModal('inventory')}
+          onOpenMap={() => handleOpenModal('map')}
           onGhostSense={() => hospitalEngineRef.current?.triggerGhostSense()}
         />
       )}
@@ -1418,74 +1303,11 @@ export default function App() {
 
       {/* ==================== MODE SELECTOR MODAL ==================== */}
       {modal === 'modes' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Select Game Mode"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) handleCloseModal();
-          }}
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6"
-        >
-          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col border border-white/15 bg-[#0b0e13]">
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
-              <div>
-                <h2 className="font-display text-lg font-semibold tracking-wide text-white">
-                  Select Game Mode
-                </h2>
-                <p className="text-xs text-[#9aa3b2]">
-                  Human players in the same room sync live via the built-in Node.js WebSocket server; remaining slots are filled with labeled AI combatants.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                aria-label="Close modes"
-                className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="horror-scroll grid flex-1 gap-3 p-5 sm:grid-cols-2">
-              {GAME_MODES.map((m) => {
-                const active = save.selectedMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      commitSave(selectMode(saveRef.current, m.id));
-                      handleCloseModal();
-                    }}
-                    className={`flex flex-col justify-between border p-4 text-left transition-colors ${
-                      active
-                        ? 'border-[#c23030] bg-[#1e1010]'
-                        : 'border-white/12 bg-[#0e1218] hover:border-white/35'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-display text-sm font-semibold text-white">
-                          {m.name}
-                        </span>
-                        <span className="text-[10px] font-medium uppercase text-amber-300">
-                          {m.tag}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-[10px] font-mono-num text-[#94a3b8]">
-                        {m.playersLabel} · {m.xpMult}× XP
-                      </div>
-                      <p className="mt-2 text-xs leading-relaxed text-[#cbd5e1]">
-                        {m.description}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <ModeSelectModal
+          selectedMode={save.selectedMode}
+          onSelectMode={(modeId) => commitSave(selectMode(saveRef.current, modeId))}
+          onClose={handleCloseModal}
+        />
       )}
 
       {/* ==================== SHARED MODALS ==================== */}
@@ -1555,7 +1377,20 @@ export default function App() {
           save={save}
           onClose={handleCloseModal}
           onChangeSettings={handleSettingsChange}
+          onChangePlayerName={handlePlayerNameChange}
+          onOpenCustomHud={() => handleOpenModal('hud_editor')}
           onResetSave={handleResetSave}
+        />
+      )}
+
+      {modal === 'hud_editor' && (
+        <CustomHudEditor
+          layouts={save.settings.hudLayouts}
+          activeSlotId={save.settings.activeHudLayoutId}
+          onSaveAndApply={(slotId, layout) => {
+            commitSave(saveHudLayout(saveRef.current, slotId, layout));
+          }}
+          onCancel={() => handleOpenModal('settings')}
         />
       )}
 

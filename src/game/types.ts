@@ -1,3 +1,5 @@
+import type { HudLayoutProfile, HudLayoutSlotId } from './hudLayout';
+
 export type GameScreen = 'menu' | 'playing' | 'paused' | 'summary';
 
 export type ModalPanel =
@@ -7,6 +9,7 @@ export type ModalPanel =
   | 'upgrades'
   | 'map'
   | 'settings'
+  | 'hud_editor'
   | 'credits'
   | 'weapons'
   | 'multiplayer'
@@ -146,16 +149,38 @@ export interface InventoryItem {
 }
 
 export interface GameSettings {
+  // General
+  language: 'en' | 'bn';
+  notificationsEnabled: boolean;
+  privacyOnlineVisible: boolean;
+  // Graphics
   graphicsQuality: GraphicsQuality;
   fpsCap: FpsCapOption;
+  shadowQuality: 'off' | 'low' | 'medium' | 'high';
+  textureQuality: 'low' | 'medium' | 'high';
+  antiAliasing: boolean;
+  renderResolution: number; // 0.6 to 1.0
+  // Controls
   cameraSensitivity: number; // 0.3 to 2.0
   adsSensitivity: number; // 0.3 to 1.5
-  cameraMode: CameraMode;
+  gyroscopeEnabled: boolean;
   touchMode: TouchMode;
   touchScale: number; // 0.8 to 1.25
+  activeHudLayoutId: HudLayoutSlotId;
+  hudLayouts: Record<HudLayoutSlotId, HudLayoutProfile>;
+  // Audio
   masterVolume: number; // 0 to 1
+  musicVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
+  ghostVolume: number; // 0 to 1
+  voiceVolume: number; // 0 to 1
+  micVolume: number; // 0 to 1
   muted: boolean;
+  // Gameplay
+  cameraMode: CameraMode;
+  autoPickup: boolean;
+  aimAssist: boolean;
+  quickInteract: boolean;
   dayNightMode: 'night' | 'dusk' | 'foggy_dawn' | 'day' | 'storm';
 }
 

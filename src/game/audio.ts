@@ -8,6 +8,7 @@ export class HorrorAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private ghostGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private droneStarted = false;
   private droneOsc1: OscillatorNode | null = null;
@@ -15,7 +16,9 @@ export class HorrorAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   private masterVolume = 0.75;
+  private musicVolume = 0.6;
   private sfxVolume = 0.85;
+  private ghostVolume = 0.9;
   private muted = false;
 
   private footstepTimer = 0;
@@ -31,9 +34,11 @@ export class HorrorAudioEngine {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
         this.sfxGain = this.ctx.createGain();
+        this.ghostGain = this.ctx.createGain();
         this.ambientGain = this.ctx.createGain();
 
         this.sfxGain.connect(this.masterGain);
+        this.ghostGain.connect(this.masterGain);
         this.ambientGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
 
@@ -51,9 +56,14 @@ export class HorrorAudioEngine {
     }
   }
 
-  public applySettings(settings: Pick<GameSettings, 'masterVolume' | 'sfxVolume' | 'muted'>): void {
+  public applySettings(
+    settings: Pick<GameSettings, 'masterVolume' | 'sfxVolume' | 'muted'> &
+      Partial<Pick<GameSettings, 'musicVolume' | 'ghostVolume'>>
+  ): void {
     this.masterVolume = settings.masterVolume;
+    this.musicVolume = settings.musicVolume ?? this.musicVolume;
     this.sfxVolume = settings.sfxVolume;
+    this.ghostVolume = settings.ghostVolume ?? this.ghostVolume;
     this.muted = settings.muted;
     this.applyVolume();
   }
@@ -72,7 +82,10 @@ export class HorrorAudioEngine {
     const now = this.ctx.currentTime;
     this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, now, 0.08);
     this.sfxGain.gain.setTargetAtTime(this.sfxVolume, now, 0.05);
-    this.ambientGain.gain.setTargetAtTime(0.28, now, 0.25);
+    if (this.ghostGain) {
+      this.ghostGain.gain.setTargetAtTime(this.ghostVolume, now, 0.05);
+    }
+    this.ambientGain.gain.setTargetAtTime(0.38 * this.musicVolume, now, 0.25);
   }
 
   private createNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
@@ -265,7 +278,8 @@ export class HorrorAudioEngine {
   }
 
   private playDistantCreak(): void {
-    if (!this.ctx || !this.ambientGain) return;
+    const bus = this.ghostGain ?? this.ambientGain;
+    if (!this.ctx || !bus) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -278,11 +292,11 @@ export class HorrorAudioEngine {
     bp.Q.setValueAtTime(9, now);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.08, now + 0.25);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.25);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
     osc.connect(bp);
     bp.connect(g);
-    g.connect(this.ambientGain);
+    g.connect(bus);
     osc.start(now);
     osc.stop(now + 1.0);
   }
@@ -351,10 +365,11 @@ export class HorrorAudioEngine {
   }
 
   public playAlertSting(): void {
-    if (!this.ctx || !this.sfxGain) return;
+    const bus = this.ghostGain ?? this.sfxGain;
+    if (!this.ctx || !bus) return;
     const now = this.ctx.currentTime;
     [220, 233.1, 466].forEach((freq) => {
-      if (!this.ctx || !this.sfxGain) return;
+      if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, now);
@@ -363,11 +378,11 @@ export class HorrorAudioEngine {
       bp.type = 'bandpass';
       bp.frequency.setValueAtTime(640, now);
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.09, now);
+      g.gain.setValueAtTime(0.1, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
       osc.connect(bp);
       bp.connect(g);
-      g.connect(this.sfxGain);
+      g.connect(bus);
       osc.start(now);
       osc.stop(now + 0.62);
     });
@@ -530,7 +545,8 @@ export class HorrorAudioEngine {
   }
 
   public playMonsterDeath(): void {
-    if (!this.ctx || !this.sfxGain) return;
+    const bus = this.ghostGain ?? this.sfxGain;
+    if (!this.ctx || !bus) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -544,7 +560,7 @@ export class HorrorAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
     osc.connect(lp);
     lp.connect(g);
-    g.connect(this.sfxGain);
+    g.connect(bus);
     osc.start(now);
     osc.stop(now + 0.5);
   }

@@ -86,6 +86,9 @@ interface BrCallbacks {
   onPauseRequested: () => void;
   onToggleModal: (panel: 'map' | 'inventory' | 'weapons') => void;
   onCameraModeChange: (mode: CameraMode) => void;
+  onLobbySlotsProjected?: (
+    slots: Array<{ slotIndex: number; xPct: number; yHeadPct: number; yFeetPct: number; visible: boolean }>
+  ) => void;
   onLoadProgress?: (pct: number, label: string) => void;
 }
 
@@ -294,7 +297,9 @@ export class BattleRoyaleEngine {
   private squadLobbyMembers: SquadMemberDTO[] = [];
   private squadLobbyLocalId: string | null = null;
   private squadLobbyRigs = new Map<string, { rig: HumanoidRig; characterId: string; slotIndex: number; ready: boolean }>();
-  private lobbyOrbit = 0.28;
+  private lobbyProjTimer = 0;
+  private lobbyProjVec = new THREE.Vector3();
+  private lobbyOrbit = 0.0;
   private lobbyAutoSpin = true;
   private lobbyDragPtr: number | null = null;
   private lightningBoost = 0;
@@ -632,7 +637,8 @@ export class BattleRoyaleEngine {
     else if (q === 'medium') cap = isMobileTouch ? 1.15 : 1.35;
     else if (q === 'high') cap = isMobileTouch ? 1.25 : 1.75;
     else if (q === 'ultra') cap = isMobileTouch ? 1.5 : 2.0;
-    this.renderer.setPixelRatio(Math.min(dpr, cap));
+    const resScale = Math.max(0.6, Math.min(1.0, this.settings.renderResolution ?? 1.0));
+    this.renderer.setPixelRatio(Math.max(0.6, Math.min(dpr, cap) * resScale));
   }
 
   private applyDayNight(mode: GameSettings['dayNightMode']): void {
@@ -807,7 +813,12 @@ export class BattleRoyaleEngine {
     this.audio.applySettings(this.settings);
     this.applyPixelRatio(this.settings.graphicsQuality);
     this.applyDayNight(this.settings.dayNightMode);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'low';
+    const shadowsOn =
+      !this.isSoftwareGl &&
+      this.settings.graphicsQuality !== 'low' &&
+      this.settings.shadowQuality !== 'off';
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.sunKey.castShadow = shadowsOn;
     this.applyPlayerCharacterVisuals(save);
   }
 
@@ -2140,16 +2151,37 @@ export class BattleRoyaleEngine {
       phase += 1.4;
     }
 
-    const hasSquad = this.squadLobbyRigs.size > 0;
-    const dist = hasSquad ? 6.6 : 4.65;
-    const camAngle = Math.sin(this.lobbyOrbit) * (hasSquad ? 0.38 : 0.8) + (hasSquad ? -0.06 : 0.14);
-    const lookX = hasSquad ? -0.35 : 0.18;
+    // Smooth, subtle cinematic sway showing all 4 side-by-side full-body positions head-to-feet
+    const aspect = this.camera.aspect || 16 / 9;
+    const widthBoost = aspect < 1.35 ? (1.35 - aspect) * 4.2 : 0;
+    const dist = 7.45 + widthBoost;
+    const camAngle = Math.sin(this.lobbyOrbit) * 0.12;
     this.camera.position.set(
-      lookX + Math.sin(camAngle) * dist,
-      this.lobby.daisCenter.y + (hasSquad ? 1.85 : 1.52),
-      Math.cos(camAngle) * dist + (hasSquad ? 0.6 : 0.35)
+      Math.sin(camAngle) * dist,
+      this.lobby.daisCenter.y + 1.58,
+      Math.cos(camAngle) * dist + 0.35
     );
-    this.camera.lookAt(lookX, this.lobby.daisCenter.y + 1.02, -0.15);
+    this.camera.lookAt(0, this.lobby.daisCenter.y + 0.96, 0.12);
+
+    // Emit 3D-to-2D projected positions (~20 Hz) so usernames & + INVITE float cleanly over each slot
+    this.lobbyProjTimer += dt;
+    if (this.callbacks.onLobbySlotsProjected && this.lobbyProjTimer >= 0.05) {
+      this.lobbyProjTimer = 0;
+      const projected = this.lobby.squadSlots.map((slotPos, slotIndex) => {
+        this.lobbyProjVec.set(slotPos.x, slotPos.y + 2.02, slotPos.z);
+        this.lobbyProjVec.project(this.camera);
+        const headX = (this.lobbyProjVec.x * 0.5 + 0.5) * 100;
+        const headY = (-this.lobbyProjVec.y * 0.5 + 0.5) * 100;
+        const visible = this.lobbyProjVec.z >= -1 && this.lobbyProjVec.z <= 1;
+
+        this.lobbyProjVec.set(slotPos.x, slotPos.y, slotPos.z);
+        this.lobbyProjVec.project(this.camera);
+        const feetY = (-this.lobbyProjVec.y * 0.5 + 0.5) * 100;
+
+        return { slotIndex, xPct: headX, yHeadPct: headY, yFeetPct: feetY, visible };
+      });
+      this.callbacks.onLobbySlotsProjected(projected);
+    }
   }
 
   private updatePlaying(dt: number, elapsed: number): void {

@@ -10,6 +10,12 @@ import {
   SAVE_VERSION,
 } from './constants';
 import { CHARACTER_MAP } from './characters';
+import {
+  createAllDefaultHudLayouts,
+  sanitizeHudLayouts,
+  type HudLayoutProfile,
+  type HudLayoutSlotId,
+} from './hudLayout';
 import type {
   ActiveRunState,
   BrMatchStats,
@@ -148,7 +154,18 @@ function sanitizeSave(raw: unknown): SaveData {
     });
   }
 
+  const rawLayoutId = obj.settings?.activeHudLayoutId;
+  const activeHudLayoutId: HudLayoutSlotId =
+    rawLayoutId === 'custom1' || rawLayoutId === 'custom2' || rawLayoutId === 'custom3'
+      ? rawLayoutId
+      : 'default';
+
   const settings: GameSettings = {
+    // General
+    language: obj.settings?.language === 'bn' ? 'bn' : 'en',
+    notificationsEnabled: obj.settings?.notificationsEnabled !== false,
+    privacyOnlineVisible: obj.settings?.privacyOnlineVisible !== false,
+    // Graphics
     graphicsQuality:
       obj.settings?.graphicsQuality === 'low' ||
       obj.settings?.graphicsQuality === 'medium' ||
@@ -163,6 +180,24 @@ function sanitizeSave(raw: unknown): SaveData {
       obj.settings?.fpsCap === 0
         ? obj.settings.fpsCap
         : DEFAULT_SETTINGS.fpsCap,
+    shadowQuality:
+      obj.settings?.shadowQuality === 'off' ||
+      obj.settings?.shadowQuality === 'low' ||
+      obj.settings?.shadowQuality === 'high'
+        ? obj.settings.shadowQuality
+        : 'medium',
+    textureQuality:
+      obj.settings?.textureQuality === 'low' || obj.settings?.textureQuality === 'high'
+        ? obj.settings.textureQuality
+        : 'medium',
+    antiAliasing: obj.settings?.antiAliasing !== false,
+    renderResolution: sanitizeNumber(
+      obj.settings?.renderResolution,
+      DEFAULT_SETTINGS.renderResolution,
+      0.6,
+      1.0
+    ),
+    // Controls
     cameraSensitivity: sanitizeNumber(
       obj.settings?.cameraSensitivity,
       DEFAULT_SETTINGS.cameraSensitivity,
@@ -175,16 +210,28 @@ function sanitizeSave(raw: unknown): SaveData {
       0.3,
       1.5
     ),
-    cameraMode:
-      obj.settings?.cameraMode === 'first-person' ? 'first-person' : 'third-person',
+    gyroscopeEnabled: Boolean(obj.settings?.gyroscopeEnabled),
     touchMode:
       obj.settings?.touchMode === 'always' || obj.settings?.touchMode === 'off'
         ? obj.settings.touchMode
         : 'auto',
     touchScale: sanitizeNumber(obj.settings?.touchScale, DEFAULT_SETTINGS.touchScale, 0.8, 1.25),
+    activeHudLayoutId,
+    hudLayouts: sanitizeHudLayouts(obj.settings?.hudLayouts),
+    // Audio
     masterVolume: sanitizeNumber(obj.settings?.masterVolume, DEFAULT_SETTINGS.masterVolume, 0, 1),
+    musicVolume: sanitizeNumber(obj.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0, 1),
     sfxVolume: sanitizeNumber(obj.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0, 1),
+    ghostVolume: sanitizeNumber(obj.settings?.ghostVolume, DEFAULT_SETTINGS.ghostVolume, 0, 1),
+    voiceVolume: sanitizeNumber(obj.settings?.voiceVolume, DEFAULT_SETTINGS.voiceVolume, 0, 1),
+    micVolume: sanitizeNumber(obj.settings?.micVolume, DEFAULT_SETTINGS.micVolume, 0, 1),
     muted: Boolean(obj.settings?.muted),
+    // Gameplay
+    cameraMode:
+      obj.settings?.cameraMode === 'first-person' ? 'first-person' : 'third-person',
+    autoPickup: obj.settings?.autoPickup !== false,
+    aimAssist: obj.settings?.aimAssist !== false,
+    quickInteract: obj.settings?.quickInteract !== false,
     dayNightMode:
       obj.settings?.dayNightMode === 'dusk' ||
       obj.settings?.dayNightMode === 'foggy_dawn' ||
@@ -621,6 +668,12 @@ export function updateSettings(save: SaveData, patch: Partial<GameSettings>): Sa
     settings: {
       ...save.settings,
       ...patch,
+      renderResolution: sanitizeNumber(
+        patch.renderResolution ?? save.settings.renderResolution,
+        1.0,
+        0.6,
+        1.0
+      ),
       cameraSensitivity: sanitizeNumber(
         patch.cameraSensitivity ?? save.settings.cameraSensitivity,
         1.0,
@@ -640,11 +693,42 @@ export function updateSettings(save: SaveData, patch: Partial<GameSettings>): Sa
         1.25
       ),
       masterVolume: sanitizeNumber(patch.masterVolume ?? save.settings.masterVolume, 0.75, 0, 1),
+      musicVolume: sanitizeNumber(patch.musicVolume ?? save.settings.musicVolume, 0.6, 0, 1),
       sfxVolume: sanitizeNumber(patch.sfxVolume ?? save.settings.sfxVolume, 0.85, 0, 1),
+      ghostVolume: sanitizeNumber(patch.ghostVolume ?? save.settings.ghostVolume, 0.9, 0, 1),
+      voiceVolume: sanitizeNumber(patch.voiceVolume ?? save.settings.voiceVolume, 0.85, 0, 1),
+      micVolume: sanitizeNumber(patch.micVolume ?? save.settings.micVolume, 0.9, 0, 1),
+      hudLayouts: patch.hudLayouts
+        ? sanitizeHudLayouts(patch.hudLayouts)
+        : save.settings.hudLayouts ?? createAllDefaultHudLayouts(),
     },
   };
   persistSave(nextSave);
   return nextSave;
+}
+
+export function updatePlayerName(save: SaveData, name: string): SaveData {
+  const cleaned = name.trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!cleaned) return save;
+  const next: SaveData = { ...save, playerName: cleaned, lastPlayedAt: Date.now() };
+  persistSave(next);
+  return next;
+}
+
+export function saveHudLayout(
+  save: SaveData,
+  slotId: HudLayoutSlotId,
+  layout: HudLayoutProfile
+): SaveData {
+  const sanitized = sanitizeHudLayouts({
+    ...save.settings.hudLayouts,
+    [slotId]: { ...layout, id: slotId },
+  });
+  return updateSettings(save, {
+    activeHudLayoutId: slotId,
+    hudLayouts: sanitized,
+    cameraSensitivity: layout.cameraAreaSensitivity,
+  });
 }
 
 export function selectCharacter(save: SaveData, id: CharacterId): SaveData {

@@ -1,3 +1,4 @@
+import { createAllDefaultHudLayouts } from './hudLayout';
 import type {
   CursedRegionDef,
   EnemyCodexDef,
@@ -411,16 +412,38 @@ export const CURSED_REGIONS: CursedRegionDef[] = [
 ];
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  // General
+  language: 'en',
+  notificationsEnabled: true,
+  privacyOnlineVisible: true,
+  // Graphics
   graphicsQuality: 'medium',
   fpsCap: 60,
+  shadowQuality: 'medium',
+  textureQuality: 'medium',
+  antiAliasing: true,
+  renderResolution: 1.0,
+  // Controls
   cameraSensitivity: 1.0,
   adsSensitivity: 0.65,
-  cameraMode: 'third-person',
+  gyroscopeEnabled: false,
   touchMode: 'auto',
   touchScale: 1.0,
+  activeHudLayoutId: 'default',
+  hudLayouts: createAllDefaultHudLayouts(),
+  // Audio
   masterVolume: 0.75,
+  musicVolume: 0.6,
   sfxVolume: 0.85,
+  ghostVolume: 0.9,
+  voiceVolume: 0.85,
+  micVolume: 0.9,
   muted: false,
+  // Gameplay
+  cameraMode: 'third-person',
+  autoPickup: true,
+  aimAssist: true,
+  quickInteract: true,
   dayNightMode: 'night',
 };
 
