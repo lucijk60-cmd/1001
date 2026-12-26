@@ -40,6 +40,7 @@ import { createHospitalMaterials, type HospitalMaterials } from './textures';
 import type {
   BrHudSnapshot,
   CameraMode,
+  DamagePopupDTO,
   CharacterOutfit,
   EnemyTypeId,
   EquippedWeaponState,
@@ -374,6 +375,17 @@ export class BattleRoyaleEngine {
     none: 999,
   };
   private grenades = 2;
+  // Free Fire combat systems: EP Spirit Energy, Ward Walls (Gloo Wall), Damage Popups, Kill Streaks
+  private ep = 45;
+  private maxEp = 200;
+  private wardWalls = 3;
+  private activeWardWalls: Array<{ mesh: THREE.Mesh; x: number; z: number; yaw: number; ttl: number; colliderIndex: number }> = [];
+  private damagePopupsInternal: Array<{ id: number; wx: number; wy: number; wz: number; amount: number; kind: 'body' | 'headshot' | 'ghost'; ttl: number; maxTtl: number }> = [];
+  private popupSeq = 1;
+  private streakBanner: { text: string; sub: string; color: string; ttl: number } | null = null;
+  private recentElims = 0;
+  private recentElimTimer = 0;
+  private firstBloodClaimed = false;
 
   // Entities
   private bots: BotSurvivor[] = [];
@@ -974,6 +986,19 @@ export class BattleRoyaleEngine {
     this.crouching = false;
     this.sprinting = false;
     this.grenades = mode === 'training' ? 99 : 2;
+    this.ep = mode === 'training' ? 150 : 45;
+    this.wardWalls = mode === 'training' ? 99 : 3;
+    this.firstBloodClaimed = false;
+    this.recentElims = 0;
+    this.recentElimTimer = 0;
+    this.streakBanner = null;
+    this.damagePopupsInternal = [];
+    for (const w of this.activeWardWalls) {
+      this.scene.remove(w.mesh);
+      w.mesh.geometry.dispose();
+      (w.mesh.material as THREE.Material).dispose();
+    }
+    this.activeWardWalls = [];
 
     // Starting weapons based on mode
     if (mode === 'training') {
@@ -1343,12 +1368,98 @@ export class BattleRoyaleEngine {
       return;
     }
     this.health = Math.min(this.maxHealth, this.health + 48);
+    this.ep = Math.min(this.maxEp, this.ep + 35);
     if (this.mode !== 'training') {
       this.saveSnapshot.inventory.medkit = Math.max(0, cur - 1);
     }
     this.audio.playPickup('item');
     this.healingAnimTimer = 1.1;
-    this.showToast('Field Medkit applied (+48 HP).');
+    this.showToast('Field Medkit applied (+48 HP, +35 EP).');
+  }
+
+  /** Free Fire Gloo Wall equivalent: instant Cursed Ward Barrier protecting the front arc */
+  public deployWardWall(): void {
+    if (this.screen !== 'playing') return;
+    if (this.wardWalls <= 0) {
+      this.showToast('No Cursed Ward Walls left.');
+      return;
+    }
+    if (this.mode !== 'training') this.wardWalls -= 1;
+    const dist = 2.65;
+    const wx = this.px - Math.sin(this.camYaw) * dist;
+    const wz = this.pz - Math.cos(this.camYaw) * dist;
+    const wy = Math.max(this.py, getWalkableHeightAt(wx, wz));
+    const geo = new THREE.CylinderGeometry(2.15, 2.25, 2.2, 12, 1, true, -Math.PI * 0.36, Math.PI * 0.72);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.65,
+      transparent: true,
+      opacity: 0.68,
+      roughness: 0.25,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(wx, wy + 1.05, wz);
+    mesh.rotation.y = this.camYaw + Math.PI;
+    this.scene.add(mesh);
+
+    const colliderIndex = this.world.colliders.length;
+    this.world.colliders.push({
+      id: `ward_wall_${Date.now()}`,
+      minX: wx - 1.35,
+      maxX: wx + 1.35,
+      minZ: wz - 1.35,
+      maxZ: wz + 1.35,
+      height: 2.2,
+      blocksSight: true,
+    });
+
+    this.activeWardWalls.push({ mesh, x: wx, z: wz, yaw: this.camYaw, ttl: 12.0, colliderIndex });
+    this.spawnBurst(wx, wy + 1.0, wz, 0x38bdf8, 1.4, 0.3);
+    this.audio.playSaltPulse();
+    this.showToast('Cursed Ward Wall deployed!');
+  }
+
+  private emitDamagePopup(wx: number, wy: number, wz: number, amount: number, kind: 'body' | 'headshot' | 'ghost'): void {
+    if (this.damagePopupsInternal.length > 14) this.damagePopupsInternal.shift();
+    const jitter = (Math.random() - 0.5) * 0.35;
+    this.damagePopupsInternal.push({
+      id: this.popupSeq++,
+      wx: wx + jitter,
+      wy: wy + 1.75,
+      wz: wz + jitter,
+      amount: Math.max(1, Math.round(amount)),
+      kind,
+      ttl: 0.78,
+      maxTtl: 0.78,
+    });
+  }
+
+  private registerKillStreak(isGhost: boolean): void {
+    this.recentElims += 1;
+    this.recentElimTimer = 6.5;
+    if (!this.firstBloodClaimed) {
+      this.firstBloodClaimed = true;
+      this.streakBanner = {
+        text: 'FIRST BLOOD',
+        sub: isGhost ? 'FIRST SPIRIT BANISHED' : 'FIRST ELIMINATION',
+        color: '#ef4444',
+        ttl: 2.6,
+      };
+      return;
+    }
+    if (this.recentElims === 2) {
+      this.streakBanner = { text: 'DOUBLE KILL', sub: isGhost ? 'SPIRIT COMBO ×2' : '2 ELIMINATIONS', color: '#f5b841', ttl: 2.4 };
+    } else if (this.recentElims === 3) {
+      this.streakBanner = { text: 'TRIPLE KILL', sub: isGhost ? 'EXORCISM ×3' : '3 ELIMINATIONS', color: '#f97316', ttl: 2.6 };
+    } else if (this.recentElims === 4) {
+      this.streakBanner = { text: 'QUADRA KILL', sub: 'UNSTOPPABLE', color: '#ef4444', ttl: 2.8 };
+    } else if (this.recentElims >= 5) {
+      this.streakBanner = { text: 'RAMPAGE!', sub: `${this.recentElims} STREAK`, color: '#fde047', ttl: 3.0 };
+    } else if (isGhost && this.monsterKills % 3 === 0) {
+      this.streakBanner = { text: 'GHOST SLAYER', sub: `${this.monsterKills} BANISHED`, color: '#c084fc', ttl: 2.4 };
+    }
   }
 
   public triggerSkill(): void {
@@ -1669,12 +1780,16 @@ export class BattleRoyaleEngine {
     this.damageDealt += mitigated;
     this.hitMarker = 1.0;
     if (headshot) this.headshots += 1;
+    this.emitDamagePopup(m.x, m.rig.root.position.y, m.z, mitigated, headshot ? 'headshot' : 'ghost');
 
     if (m.hp <= 0) {
       m.alive = false;
       m.rig.root.visible = false;
       this.monsterKills += 1;
       this.killMarker = 1.0;
+      this.ep = Math.min(this.maxEp, this.ep + 32);
+      if (this.mode !== 'training') this.wardWalls = Math.min(6, this.wardWalls + 1);
+      this.registerKillStreak(true);
       const coreDrop = m.isBoss ? 75 : 22;
       this.ghostCoresEarned += coreDrop;
       this.xpEarned += m.isBoss ? 220 : 65;
@@ -1719,12 +1834,16 @@ export class BattleRoyaleEngine {
     this.damageDealt += rem;
     this.hitMarker = 1.0;
     if (headshot) this.headshots += 1;
+    this.emitDamagePopup(b.x, b.rig.root.position.y, b.z, rem, headshot ? 'headshot' : 'body');
 
     if (b.hp <= 0) {
       b.alive = false;
       b.rig.root.visible = false;
       this.kills += 1;
       this.killMarker = 1.0;
+      this.ep = Math.min(this.maxEp, this.ep + 28);
+      if (this.mode !== 'training') this.wardWalls = Math.min(6, this.wardWalls + 1);
+      this.registerKillStreak(false);
       this.ghostCoresEarned += 18;
       this.xpEarned += 95;
       this.audio.playHitMarker(true);
@@ -1839,6 +1958,7 @@ export class BattleRoyaleEngine {
     else if (e.code === 'KeyE') this.triggerInteract();
     else if (e.code === 'KeyG') this.throwGrenade();
     else if (e.code === 'KeyQ') this.useMedkit();
+    else if (e.code === 'KeyF') this.deployWardWall();
     else if (e.code === 'KeyX') this.triggerSkill();
     else if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
     else if (e.code === 'Space') {
@@ -2231,6 +2351,48 @@ export class BattleRoyaleEngine {
     for (let i = this.killFeed.length - 1; i >= 0; i--) {
       this.killFeed[i].ttl -= dt;
       if (this.killFeed[i].ttl <= 0) this.killFeed.splice(i, 1);
+    }
+
+    // Free Fire EP (Spirit Energy) -> smooth HP regeneration
+    if (this.ep > 0 && this.health > 0 && this.health < this.maxHealth && !this.matchEnded) {
+      const conv = Math.min(this.ep, dt * 3.5, this.maxHealth - this.health);
+      this.ep -= conv;
+      this.health += conv;
+    }
+
+    // Kill streak banner & combo decay
+    if (this.recentElimTimer > 0) {
+      this.recentElimTimer -= dt;
+      if (this.recentElimTimer <= 0) this.recentElims = 0;
+    }
+    if (this.streakBanner) {
+      this.streakBanner.ttl -= dt;
+      if (this.streakBanner.ttl <= 0) this.streakBanner = null;
+    }
+
+    // Floating damage popup float & fade
+    for (let i = this.damagePopupsInternal.length - 1; i >= 0; i--) {
+      const dp = this.damagePopupsInternal[i];
+      dp.ttl -= dt;
+      dp.wy += dt * 0.9;
+      if (dp.ttl <= 0) this.damagePopupsInternal.splice(i, 1);
+    }
+
+    // Active Cursed Ward Walls decay & cleanup
+    for (let i = this.activeWardWalls.length - 1; i >= 0; i--) {
+      const w = this.activeWardWalls[i];
+      w.ttl -= dt;
+      if (w.ttl <= 2.0) {
+        (w.mesh.material as THREE.MeshStandardMaterial).opacity = Math.max(0.05, (w.ttl / 2.0) * 0.68);
+      }
+      if (w.ttl <= 0) {
+        this.scene.remove(w.mesh);
+        w.mesh.geometry.dispose();
+        (w.mesh.material as THREE.Material).dispose();
+        const c = this.world.colliders[w.colliderIndex];
+        if (c) c.open = true;
+        this.activeWardWalls.splice(i, 1);
+      }
     }
 
     // Reload tick
@@ -2968,6 +3130,26 @@ export class BattleRoyaleEngine {
           }
         : null,
       isOfflineBots: true,
+      ep: Math.round(this.ep),
+      maxEp: this.maxEp,
+      wardWalls: this.wardWalls,
+      damagePopups: this.damagePopupsInternal
+        .map<DamagePopupDTO | null>((dp) => {
+          this.lobbyProjVec.set(dp.wx, dp.wy, dp.wz);
+          this.lobbyProjVec.project(this.camera);
+          if (this.lobbyProjVec.z < -1 || this.lobbyProjVec.z > 1) return null;
+          return {
+            id: dp.id,
+            xPct: (this.lobbyProjVec.x * 0.5 + 0.5) * 100,
+            yPct: (-this.lobbyProjVec.y * 0.5 + 0.5) * 100,
+            amount: dp.amount,
+            kind: dp.kind,
+            alpha: Math.max(0, Math.min(1, dp.ttl / dp.maxTtl)),
+          };
+        })
+        .filter((x): x is DamagePopupDTO => x !== null),
+      streakBanner: this.streakBanner ? { ...this.streakBanner } : null,
+      recentElims: this.recentElims,
     });
   }
 

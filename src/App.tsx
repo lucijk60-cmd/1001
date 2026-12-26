@@ -12,6 +12,7 @@ import {
   FreeFireLobbyOverlay,
   type ProjectedLobbySlot,
 } from './components/FreeFireLobbyOverlay';
+import { FreeFireMetaModal } from './components/FreeFireMetaModal';
 import { GameHud } from './components/GameHud';
 import { InventoryModal } from './components/InventoryModal';
 import { LoadoutModal } from './components/LoadoutModal';
@@ -28,12 +29,21 @@ import { CHARACTER_MAP } from './game/characters';
 import { CURSED_REGIONS, GAME_MODES } from './game/constants';
 import { HorrorGameEngine } from './game/engine';
 import {
+  DAILY_MISSIONS,
+  HORROR_PASS_TIERS,
+  getFreeFireRankForRp,
+  getTodayDayKey,
+} from './game/freeFireMeta';
+import {
   MultiplayerClient,
   settleExtractionOnServer,
   submitLeaderboardEntry,
   type MultiplayerStatus,
 } from './game/multiplayer';
 import {
+  claimDailyCheckIn,
+  claimDailyMission,
+  claimHorrorPassTier,
   craftSupplyWithCores,
   getRankForXp,
   loadSave,
@@ -43,8 +53,10 @@ import {
   saveHudLayout,
   selectCharacter,
   selectMode,
+  setActivePlayerTitle,
   settleBrMatch,
   settleRun,
+  spinRoyaleCrate,
   startNewActiveRun,
   unlockCharacter,
   updateOutfit,
@@ -1012,6 +1024,21 @@ export default function App() {
   };
 
   const rankDef = getRankForXp(save.xp);
+  const ffMeta = save.freeFireMeta;
+  const ffRankTier = getFreeFireRankForRp(ffMeta?.rankPoints ?? 0);
+  const claimableCount = useMemo(() => {
+    const passReady = HORROR_PASS_TIERS.filter(
+      (t) => save.brStats.seasonXp >= t.requiredXp && !(ffMeta?.claimedPassTiers ?? []).includes(t.tier)
+    ).length;
+    const dailyStats = ffMeta?.dailyStats ?? { matches: 0, kills: 0, ghosts: 0, damage: 0, wins: 0 };
+    const missionsReady = DAILY_MISSIONS.filter(
+      (m) =>
+        (dailyStats[m.statKey] ?? 0) >= m.target && !(ffMeta?.claimedDailyIds ?? []).includes(m.id)
+    ).length;
+    const checkInReady = (ffMeta?.lastCheckInDay ?? '') !== getTodayDayKey() ? 1 : 0;
+    return passReady + missionsReady + checkInReady;
+  }, [ffMeta, save.brStats.seasonXp]);
+
   const selectedModeDef = GAME_MODES.find((m) => m.id === save.selectedMode) ?? GAME_MODES[0];
   const selectedCharDef = CHARACTER_MAP[save.selectedCharacter] ?? CHARACTER_MAP.vex;
 
@@ -1092,6 +1119,10 @@ export default function App() {
             setVoiceError(null);
           }}
           onRotateLobby={(dx) => brEngineRef.current?.rotateLobbyCharacter(dx)}
+          rankTierLabel={ffRankTier.label}
+          rankTierColor={ffRankTier.color}
+          activeTitle={ffMeta?.activeTitle ?? 'Survivor'}
+          claimableCount={claimableCount}
         />
       )}
 
@@ -1111,6 +1142,7 @@ export default function App() {
           onHeal={() => brEngineRef.current?.useMedkit()}
           onSkill={() => brEngineRef.current?.triggerSkill()}
           onInteract={() => brEngineRef.current?.triggerInteract()}
+          onWardWall={() => brEngineRef.current?.deployWardWall()}
         />
       )}
 
@@ -1404,6 +1436,37 @@ export default function App() {
       )}
 
       {modal === 'credits' && <CreditsModal onClose={handleCloseModal} />}
+
+      {(modal === 'ff_pass' ||
+        modal === 'ff_events' ||
+        modal === 'ff_royale' ||
+        modal === 'ff_rank') && (
+        <FreeFireMetaModal
+          save={save}
+          initialTab={
+            modal === 'ff_pass'
+              ? 'pass'
+              : modal === 'ff_events'
+                ? 'events'
+                : modal === 'ff_royale'
+                  ? 'royale'
+                  : 'rank'
+          }
+          onClose={handleCloseModal}
+          onClaimPassTier={(tier) => commitSave(claimHorrorPassTier(saveRef.current, tier))}
+          onClaimMission={(id) => commitSave(claimDailyMission(saveRef.current, id))}
+          onClaimCheckIn={() => commitSave(claimDailyCheckIn(saveRef.current))}
+          onSpinRoyale={() => {
+            const { save: next, prize } = spinRoyaleCrate(saveRef.current);
+            commitSave(next);
+            if (prize?.dye) {
+              brEngineRef.current?.setOutfit(next.outfit);
+            }
+            return prize;
+          }}
+          onSelectTitle={(title) => commitSave(setActivePlayerTitle(saveRef.current, title))}
+        />
+      )}
 
       {/* ==================== SUMMARIES ==================== */}
       {screen === 'summary' && brSummary && (

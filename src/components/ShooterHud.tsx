@@ -7,6 +7,7 @@ import {
   Map as MapIcon,
   Pause,
   Shield,
+  ShieldAlert,
   Skull,
   Wrench,
   Zap,
@@ -34,7 +35,19 @@ interface ShooterHudProps {
   onHeal: () => void;
   onSkill: () => void;
   onInteract: () => void;
+  onWardWall?: () => void;
 }
+
+const COMPASS_LABELS: Array<{ deg: number; label: string; major?: boolean }> = [
+  { deg: 0, label: 'N', major: true },
+  { deg: 45, label: 'NE' },
+  { deg: 90, label: 'E', major: true },
+  { deg: 135, label: 'SE' },
+  { deg: 180, label: 'S', major: true },
+  { deg: 225, label: 'SW' },
+  { deg: 270, label: 'W', major: true },
+  { deg: 315, label: 'NW' },
+];
 
 export const ShooterHud: React.FC<ShooterHudProps> = ({
   hud,
@@ -50,6 +63,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
   onHeal,
   onSkill,
   onInteract,
+  onWardWall,
 }) => {
   const miniCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -211,7 +225,14 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
   const hpPct = Math.max(0, Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100));
   const armorPct = Math.max(0, Math.min(100, (hud.armor / Math.max(1, hud.maxArmor)) * 100));
   const stamPct = Math.max(0, Math.min(100, (hud.stamina / Math.max(1, hud.maxStamina)) * 100));
+  const epVal = hud.ep ?? 0;
+  const epMax = Math.max(1, hud.maxEp ?? 200);
+  const epPct = Math.max(0, Math.min(100, (epVal / epMax) * 100));
+  const wardWalls = hud.wardWalls ?? 0;
   const skillReady = hud.skillCooldown <= 0;
+
+  // Heading in degrees (0=N, 90=E, 180=S, 270=W)
+  const headingDeg = (((-hud.playerYaw * 180) / Math.PI) % 360 + 360) % 360;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 select-none overflow-hidden">
@@ -236,49 +257,139 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
         />
       )}
 
-      {/* TOP-LEFT: Match Counters + District + Squad */}
+      {/* 3D->2D Floating Damage Popups */}
+      {hud.damagePopups && hud.damagePopups.length > 0 && (
+        <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
+          {hud.damagePopups.map((p) => {
+            const isHead = p.kind === 'headshot';
+            const isGhost = p.kind === 'ghost';
+            return (
+              <div
+                key={p.id}
+                className="absolute -translate-x-1/2 -translate-y-1/2 font-display font-black leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]"
+                style={{
+                  left: `${p.xPct}%`,
+                  top: `${p.yPct}%`,
+                  opacity: Math.max(0, Math.min(1, p.alpha)),
+                  color: isHead ? '#ffd873' : isGhost ? '#d8b4fe' : '#f8fafc',
+                  fontSize: isHead ? '20px' : isGhost ? '16px' : '14px',
+                }}
+              >
+                {isHead && (
+                  <span className="mr-0.5 block text-center text-[8px] font-bold tracking-widest text-[#ef4444]">
+                    HEAD
+                  </span>
+                )}
+                {Math.round(p.amount)}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TOP-CENTER: Free Fire Compass Bar */}
+      <div className="fixed left-1/2 top-2 z-10 hidden -translate-x-1/2 flex-col items-center sm:flex">
+        <div className="relative h-6 w-[250px] overflow-hidden border-b border-[#f5b841]/45 bg-[#070a10]/70">
+          {COMPASS_LABELS.map((c) => {
+            let diff = c.deg - headingDeg;
+            while (diff > 180) diff -= 360;
+            while (diff < -180) diff += 360;
+            if (Math.abs(diff) > 85) return null;
+            const leftPct = 50 + (diff / 85) * 48;
+            return (
+              <span
+                key={c.deg}
+                className={`absolute top-1 -translate-x-1/2 font-mono-num leading-none ${
+                  c.major
+                    ? 'text-[11px] font-black text-[#ffd873]'
+                    : 'text-[9px] font-semibold text-[#cbd5e1]/80'
+                }`}
+                style={{ left: `${leftPct}%` }}
+              >
+                {c.label}
+              </span>
+            );
+          })}
+          <span className="absolute bottom-0 left-1/2 h-1.5 w-[2px] -translate-x-1/2 bg-[#ef4444]" />
+        </div>
+        <span className="bg-[#070a10]/85 px-1.5 font-mono-num text-[9px] font-bold text-[#e2e8f0]">
+          {Math.round(headingDeg).toString().padStart(3, '0')}°
+        </span>
+      </div>
+
+      {/* Kill Streak Banner */}
+      {hud.streakBanner && hud.streakBanner.ttl > 0 && (
+        <div className="fixed left-1/2 top-[62px] z-30 -translate-x-1/2">
+          <div
+            className="-skew-x-[12deg] border-l-4 border-r-4 bg-[#090c12]/90 px-5 py-1.5 text-center shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
+            style={{ borderColor: hud.streakBanner.color }}
+          >
+            <div className="skew-x-[12deg]">
+              <div
+                className="font-display text-lg font-black italic tracking-[0.14em] uppercase leading-none sm:text-xl"
+                style={{ color: hud.streakBanner.color }}
+              >
+                {hud.streakBanner.text}
+              </div>
+              <div className="mt-0.5 text-[9px] font-bold uppercase tracking-[0.2em] text-[#e2e8f0]">
+                {hud.streakBanner.sub}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOP-LEFT: Match Counters + District + Squad (Free Fire slanted style) */}
       <div className="fixed left-2.5 top-2.5 flex flex-col gap-1.5 sm:left-4 sm:top-4">
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1.5 border border-white/15 bg-[#090c10]/88 px-2.5 py-1 font-mono-num text-xs">
-            <span className="text-[10px] text-[#94a3b8]">ALIVE</span>
-            <span className="font-semibold text-white">
-              {hud.aliveCount}
-              <span className="text-[#64748b]">/{hud.totalPlayers}</span>
+          <div className="flex -skew-x-[10deg] items-center gap-1.5 border-l-2 border-[#f5b841] bg-[#080c12]/88 px-2.5 py-1 font-mono-num text-xs">
+            <span className="flex skew-x-[10deg] items-center gap-1.5">
+              <span className="text-[10px] font-bold text-[#f5c85c]">ALIVE</span>
+              <span className="font-black text-white">
+                {hud.aliveCount}
+                <span className="text-[#64748b]">/{hud.totalPlayers}</span>
+              </span>
             </span>
           </div>
-          <div className="flex items-center gap-1.5 border border-white/15 bg-[#090c10]/88 px-2.5 py-1 font-mono-num text-xs">
-            <Skull className="h-3.5 w-3.5 text-[#ef4444]" />
-            <span className="font-semibold text-white">{hud.kills}</span>
+          <div className="flex -skew-x-[10deg] items-center gap-1.5 border-l-2 border-[#ef4444] bg-[#080c12]/88 px-2.5 py-1 font-mono-num text-xs">
+            <span className="flex skew-x-[10deg] items-center gap-1.5">
+              <Skull className="h-3.5 w-3.5 text-[#ef4444]" />
+              <span className="font-black text-white">{hud.kills}</span>
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 border border-white/15 bg-[#090c10]/88 px-2.5 py-1 font-mono-num text-xs">
-            <span className="text-[10px] text-[#c084fc]">GHOSTS</span>
-            <span className="font-semibold text-[#e9d5ff]">{hud.monsterKills}</span>
+          <div className="flex -skew-x-[10deg] items-center gap-1.5 border-l-2 border-[#c084fc] bg-[#080c12]/88 px-2.5 py-1 font-mono-num text-xs">
+            <span className="flex skew-x-[10deg] items-center gap-1.5">
+              <span className="text-[10px] font-bold text-[#c084fc]">GHOSTS</span>
+              <span className="font-black text-[#e9d5ff]">{hud.monsterKills}</span>
+            </span>
           </div>
           {hud.diamondCarried && (
-            <div className="border border-cyan-400/50 bg-[#071f24]/92 px-2 py-1 font-mono-num text-[11px] font-semibold text-cyan-200">
-              ◆ {hud.diamondValue}
+            <div className="-skew-x-[10deg] border-l-2 border-cyan-400 bg-[#071f24]/92 px-2 py-1 font-mono-num text-[11px] font-bold text-cyan-200">
+              <span className="inline-block skew-x-[10deg]">◆ {hud.diamondValue}</span>
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="border border-white/12 bg-[#090c10]/85 px-2.5 py-0.5 text-[11px] font-medium text-[#cbd5e1]">
-            {hud.districtName}
+          <div className="-skew-x-[10deg] border border-white/12 bg-[#080c12]/84 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#cbd5e1]">
+            <span className="inline-block skew-x-[10deg]">{hud.districtName}</span>
           </div>
           <div
-            className={`border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
+            className={`-skew-x-[10deg] border px-2 py-0.5 font-mono-num text-[10px] font-bold ${
               hud.outsideZone
                 ? 'border-red-500/80 bg-[#3a0d0d]/92 text-red-200'
                 : hud.zoneShrinking
-                  ? 'border-amber-400/50 bg-[#241908]/90 text-amber-200'
-                  : 'border-white/12 bg-[#090c10]/85 text-[#94a3b8]'
+                  ? 'border-amber-400/55 bg-[#241908]/90 text-amber-200'
+                  : 'border-white/12 bg-[#080c12]/84 text-[#94a3b8]'
             }`}
           >
-            {hud.outsideZone
-              ? 'OUTSIDE ZONE'
-              : hud.zoneShrinking
-                ? `ZONE ${hud.zonePhase} CLOSING`
-                : `ZONE ${hud.zonePhase} · ${Math.ceil(hud.zoneTimer)}s`}
+            <span className="inline-block skew-x-[10deg]">
+              {hud.outsideZone
+                ? 'OUTSIDE ZONE'
+                : hud.zoneShrinking
+                  ? `ZONE ${hud.zonePhase} CLOSING`
+                  : `ZONE ${hud.zonePhase} · ${Math.ceil(hud.zoneTimer)}s`}
+            </span>
           </div>
           {hud.isOfflineBots && (
             <div className="hidden border border-white/10 bg-[#090c10]/78 px-2 py-0.5 text-[10px] text-[#94a3b8] sm:block">
@@ -324,7 +435,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
 
       {/* TOP-CENTER: Boss Health Bar */}
       {hud.bossInfo && (
-        <div className="fixed left-1/2 top-3 z-20 w-[260px] -translate-x-1/2 border border-red-500/45 bg-[#0f090a]/92 px-3 py-1.5 sm:w-[340px]">
+        <div className="fixed left-1/2 top-12 z-20 w-[260px] -translate-x-1/2 border border-red-500/45 bg-[#0f090a]/92 px-3 py-1.5 sm:w-[340px]">
           <div className="flex items-baseline justify-between gap-2 text-[11px]">
             <span className="font-display font-semibold uppercase tracking-wide text-red-200">
               {hud.bossInfo.name}
@@ -536,8 +647,21 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
           showTouchControls ? 'w-[220px] sm:w-[320px]' : 'w-[340px] sm:w-[500px]'
         }`}
       >
-        {/* Armor + Health + Stamina Bars */}
-        <div className="w-full border border-white/15 bg-[#090c10]/88 px-2.5 py-1.5">
+        {/* EP (Spirit Energy) + Armor + Health + Stamina Bars */}
+        <div className="w-full border border-[#f5b841]/25 bg-[#080c12]/90 px-2.5 py-1.5">
+          {/* Free Fire EP Bar (auto-converts into HP when hurt) */}
+          <div className="mb-1 flex items-center gap-2 text-[9px] font-mono-num">
+            <span className="w-3 shrink-0 font-black text-[#f5b841]">EP</span>
+            <div className="h-1 flex-1 bg-white/10">
+              <div
+                className="h-full bg-gradient-to-r from-[#d97706] to-[#fde047]"
+                style={{ width: `${epPct}%` }}
+              />
+            </div>
+            <span className="w-12 text-right font-semibold text-[#ffd873]">
+              {Math.round(epVal)}/{epMax}
+            </span>
+          </div>
           <div className="flex items-center gap-2 text-[10px] font-mono-num">
             <Shield className="h-3 w-3 shrink-0 text-cyan-300" />
             <div className="h-1.5 flex-1 bg-white/10">
@@ -615,7 +739,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
         </div>
 
         {/* Desktop Quick Action Bar */}
-        {!showTouchControls && (
+        {!showTouchControls ? (
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono-num">
             <button
               type="button"
@@ -623,6 +747,19 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               className="border border-white/15 bg-[#090c10]/85 px-2 py-0.5 text-[#cbd5e1] hover:border-white/40"
             >
               [R] Reload
+            </button>
+            <button
+              type="button"
+              onClick={onWardWall}
+              disabled={wardWalls <= 0}
+              className={`flex items-center gap-1 border px-2 py-0.5 ${
+                wardWalls > 0
+                  ? 'border-cyan-400/60 bg-[#072029]/90 text-cyan-200 hover:border-cyan-300'
+                  : 'border-white/10 bg-[#090c10]/80 text-[#64748b]'
+              }`}
+            >
+              <ShieldAlert className="h-3 w-3" />
+              [F] Wall ({wardWalls})
             </button>
             <button
               type="button"
@@ -643,7 +780,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               onClick={onSkill}
               className={`flex items-center gap-1 border px-2 py-0.5 ${
                 skillReady
-                  ? 'border-cyan-400/60 bg-[#082128]/90 text-cyan-200 hover:border-cyan-300'
+                  ? 'border-[#f5b841]/60 bg-[#1e1508]/90 text-[#ffd873] hover:border-[#ffd266]'
                   : 'border-white/10 bg-[#090c10]/80 text-[#64748b]'
               }`}
             >
@@ -654,6 +791,26 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               <Crosshair className="h-3 w-3" /> LMB Fire · RMB ADS
             </span>
           </div>
+        ) : (
+          onWardWall && (
+            <div className="pointer-events-auto flex items-center justify-center gap-1.5 font-mono-num text-[10px]">
+              <button
+                type="button"
+                onClick={onWardWall}
+                disabled={wardWalls <= 0}
+                className={`flex -skew-x-[10deg] items-center gap-1 border px-2.5 py-1 font-bold uppercase ${
+                  wardWalls > 0
+                    ? 'border-cyan-400/70 bg-[#072029]/92 text-cyan-200'
+                    : 'border-white/12 bg-[#090c10]/80 text-[#64748b]'
+                }`}
+              >
+                <span className="flex skew-x-[10deg] items-center gap-1">
+                  <ShieldAlert className="h-3 w-3" />
+                  Wall ({wardWalls})
+                </span>
+              </button>
+            </div>
+          )
         )}
       </div>
     </div>

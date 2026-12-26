@@ -14,7 +14,11 @@ export type ModalPanel =
   | 'credits'
   | 'weapons'
   | 'multiplayer'
-  | 'modes';
+  | 'modes'
+  | 'ff_pass'
+  | 'ff_events'
+  | 'ff_royale'
+  | 'ff_rank';
 
 export type GameModeId =
   | 'br_solo'
@@ -336,6 +340,42 @@ export interface BrMatchSummary {
   rankName: string;
   causeOfDeath?: string;
   isOfflineBots: boolean;
+  rpDelta?: number;
+  rpAfter?: number;
+  rankTierLabel?: string;
+  rankTierColor?: string;
+  medals?: string[];
+}
+
+export interface FreeFireDailyStats {
+  matches: number;
+  kills: number;
+  ghosts: number;
+  damage: number;
+  wins: number;
+}
+
+export interface FreeFireMetaState {
+  rankPoints: number;
+  highestRp: number;
+  claimedPassTiers: number[];
+  dailyKey: string;
+  dailyStats: FreeFireDailyStats;
+  claimedDailyIds: string[];
+  checkInStreak: number;
+  lastCheckInDay: string;
+  spinCount: number;
+  unlockedTitles: string[];
+  activeTitle: string;
+}
+
+export interface DamagePopupDTO {
+  id: number;
+  xPct: number;
+  yPct: number;
+  amount: number;
+  kind: 'body' | 'headshot' | 'ghost';
+  alpha: number;
 }
 
 export interface SaveData {
@@ -368,6 +408,8 @@ export interface SaveData {
   brStats: BrMatchStats;
   // v2 additive character customization
   outfit: CharacterOutfit;
+  // v3 additive Free Fire horror progression
+  freeFireMeta?: FreeFireMetaState;
 }
 
 export interface KillFeedItem {
@@ -443,6 +485,13 @@ export interface BrHudSnapshot {
   airdropTimer: number;
   bossInfo: { name: string; hp: number; maxHp: number; dist: number } | null;
   isOfflineBots: boolean;
+  // Free Fire combat systems
+  ep?: number;
+  maxEp?: number;
+  wardWalls?: number;
+  damagePopups?: DamagePopupDTO[];
+  streakBanner?: { text: string; sub: string; color: string; ttl: number } | null;
+  recentElims?: number;
 }
 
 export interface LiveHudSnapshot {

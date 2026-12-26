@@ -8,6 +8,7 @@ import {
   Crosshair,
   Crown,
   Diamond,
+  Gift,
   Globe,
   LogOut,
   MessageSquare,
@@ -17,8 +18,10 @@ import {
   Plus,
   Send,
   Settings,
+  Shield,
   Shirt,
   Sparkles,
+  Target,
   User,
   UserPlus,
   Users,
@@ -78,6 +81,10 @@ interface FreeFireLobbyOverlayProps {
   onSendChat: (text: string) => void;
   onClearError: () => void;
   onRotateLobby?: (deltaX: number) => void;
+  rankTierLabel?: string;
+  rankTierColor?: string;
+  activeTitle?: string;
+  claimableCount?: number;
 }
 
 export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
@@ -114,6 +121,10 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
   onSendChat,
   onClearError,
   onRotateLobby,
+  rankTierLabel,
+  rankTierColor = '#f5b841',
+  activeTitle,
+  claimableCount = 0,
 }) => {
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -372,11 +383,69 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
                 {rankName}
               </span>
             </div>
-            <div className="mt-0.5 text-[8px] font-display font-bold tracking-[0.2em] text-[#e14b4b] uppercase leading-none">
-              Don&apos;t Look Behind
+            <div className="mt-0.5 flex items-center gap-1.5 text-[8px] font-bold tracking-[0.14em] uppercase leading-none">
+              <span style={{ color: rankTierColor }}>
+                {rankTierLabel || rankName}
+              </span>
+              {activeTitle && (
+                <span className="hidden text-[#cbd5e1]/80 sm:inline">· {activeTitle}</span>
+              )}
             </div>
           </div>
         </button>
+
+        {/* Compact angled Free Fire Meta Hub triggers (Pass / Events / Royale / Rank) */}
+        <div className="hidden items-center gap-1 sm:flex">
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_pass')}
+            title="Horror Pass"
+            className="relative flex h-8 -skew-x-[10deg] items-center gap-1 border border-[#f5b841]/45 bg-[#120e07]/84 px-2 text-[9px] font-black tracking-wider text-[#ffd873] uppercase hover:border-[#ffd266]"
+          >
+            <span className="flex skew-x-[10deg] items-center gap-1">
+              <Crown className="h-3 w-3" />
+              <span className="hidden md:inline">Pass</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_events')}
+            title="Daily Events & Check-In"
+            className="relative flex h-8 -skew-x-[10deg] items-center gap-1 border border-emerald-400/45 bg-[#081713]/84 px-2 text-[9px] font-black tracking-wider text-emerald-200 uppercase hover:border-emerald-300"
+          >
+            <span className="flex skew-x-[10deg] items-center gap-1">
+              <Target className="h-3 w-3" />
+              <span className="hidden md:inline">Events</span>
+              {claimableCount > 0 && (
+                <span className="ml-0.5 bg-[#f5b841] px-1 font-mono-num text-[8px] font-black text-[#090b0f]">
+                  {claimableCount}
+                </span>
+              )}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_royale')}
+            title="Ghost Core Luck Royale"
+            className="flex h-8 -skew-x-[10deg] items-center gap-1 border border-[#c084fc]/50 bg-[#150c1f]/84 px-2 text-[9px] font-black tracking-wider text-purple-200 uppercase hover:border-purple-300"
+          >
+            <span className="flex skew-x-[10deg] items-center gap-1">
+              <Gift className="h-3 w-3" />
+              <span className="hidden md:inline">Royale</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_rank')}
+            title="Rank & Titles"
+            className="flex h-8 -skew-x-[10deg] items-center gap-1 border border-white/22 bg-[#080c12]/84 px-2 text-[9px] font-black tracking-wider text-white uppercase hover:border-[#f5b841]/70"
+          >
+            <span className="flex skew-x-[10deg] items-center gap-1">
+              <Shield className="h-3 w-3" style={{ color: rankTierColor }} />
+              <span className="hidden md:inline">Rank</span>
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* ==================== TOP-RIGHT: FLOATING ANGLED CURRENCY & UTILITY STRIP ==================== */}
@@ -502,6 +571,38 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
             <span>Recent</span>
           </span>
         </button>
+
+        {/* Compact Pass/Events/Royale/Rank shortcut on narrow portrait screens */}
+        <div className="grid grid-cols-2 gap-1 sm:hidden">
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_pass')}
+            className="flex h-6 -skew-x-[10deg] items-center justify-center gap-1 border border-[#f5b841]/45 bg-[#120e07]/84 text-[8px] font-bold text-[#ffd873] uppercase"
+          >
+            <span className="skew-x-[10deg]">Pass</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_events')}
+            className="flex h-6 -skew-x-[10deg] items-center justify-center gap-1 border border-emerald-400/45 bg-[#081713]/84 text-[8px] font-bold text-emerald-200 uppercase"
+          >
+            <span className="skew-x-[10deg]">Events{claimableCount > 0 ? ` ${claimableCount}` : ''}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_royale')}
+            className="flex h-6 -skew-x-[10deg] items-center justify-center gap-1 border border-[#c084fc]/50 bg-[#150c1f]/84 text-[8px] font-bold text-purple-200 uppercase"
+          >
+            <span className="skew-x-[10deg]">Royale</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenModal('ff_rank')}
+            className="flex h-6 -skew-x-[10deg] items-center justify-center gap-1 border border-white/20 bg-[#080c12]/84 text-[8px] font-bold text-white uppercase"
+          >
+            <span className="skew-x-[10deg]">Rank</span>
+          </button>
+        </div>
       </aside>
 
       {/* ==================== RIGHT FLOATING DOCK (ICONIC ANGLED FREE FIRE NAV) ==================== */}

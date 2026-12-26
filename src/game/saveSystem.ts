@@ -16,12 +16,24 @@ import {
   type HudLayoutProfile,
   type HudLayoutSlotId,
 } from './hudLayout';
+import {
+  CHECK_IN_REWARDS,
+  DAILY_MISSIONS,
+  HORROR_PASS_TIERS,
+  ROYALE_SPIN_COST_CORES,
+  calculateMatchRpDelta,
+  getFreeFireRankForRp,
+  getTodayDayKey,
+  rollRoyalePrize,
+  type RoyalePrizeDef,
+} from './freeFireMeta';
 import type {
   ActiveRunState,
   BrMatchStats,
   BrMatchSummary,
   CharacterId,
   CharacterOutfit,
+  FreeFireMetaState,
   GameModeId,
   GameSettings,
   ItemId,
@@ -49,7 +61,61 @@ function createDefaultBrStats(): BrMatchStats {
     totalDamage: 0,
     topTenFinishes: 0,
     seasonXp: 0,
-    seasonTier: 'Drifter Bronze',
+    seasonTier: 'Bronze I',
+  };
+}
+
+export function createDefaultFreeFireMeta(now = Date.now()): FreeFireMetaState {
+  return {
+    rankPoints: 0,
+    highestRp: 0,
+    claimedPassTiers: [],
+    dailyKey: getTodayDayKey(now),
+    dailyStats: { matches: 0, kills: 0, ghosts: 0, damage: 0, wins: 0 },
+    claimedDailyIds: [],
+    checkInStreak: 0,
+    lastCheckInDay: '',
+    spinCount: 0,
+    unlockedTitles: ['Survivor'],
+    activeTitle: 'Survivor',
+  };
+}
+
+function normalizeFreeFireMeta(raw: unknown, now = Date.now()): FreeFireMetaState {
+  const base = createDefaultFreeFireMeta(now);
+  if (!raw || typeof raw !== 'object') return base;
+  const o = raw as Partial<FreeFireMetaState>;
+  const today = getTodayDayKey(now);
+  const sameDay = o.dailyKey === today;
+  const ds = o.dailyStats ?? base.dailyStats;
+  const rp = Math.floor(sanitizeNumber(o.rankPoints, 0, 0, 50000));
+  const highest = Math.max(rp, Math.floor(sanitizeNumber(o.highestRp, rp, 0, 50000)));
+  return {
+    rankPoints: rp,
+    highestRp: highest,
+    claimedPassTiers: Array.isArray(o.claimedPassTiers)
+      ? o.claimedPassTiers.filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 20)
+      : [],
+    dailyKey: today,
+    dailyStats: sameDay
+      ? {
+          matches: Math.floor(sanitizeNumber(ds.matches, 0, 0, 1000)),
+          kills: Math.floor(sanitizeNumber(ds.kills, 0, 0, 10000)),
+          ghosts: Math.floor(sanitizeNumber(ds.ghosts, 0, 0, 10000)),
+          damage: Math.floor(sanitizeNumber(ds.damage, 0, 0, 1000000)),
+          wins: Math.floor(sanitizeNumber(ds.wins, 0, 0, 1000)),
+        }
+      : { matches: 0, kills: 0, ghosts: 0, damage: 0, wins: 0 },
+    claimedDailyIds: sameDay && Array.isArray(o.claimedDailyIds)
+      ? o.claimedDailyIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    checkInStreak: Math.floor(sanitizeNumber(o.checkInStreak, 0, 0, 7)),
+    lastCheckInDay: typeof o.lastCheckInDay === 'string' ? o.lastCheckInDay : '',
+    spinCount: Math.floor(sanitizeNumber(o.spinCount, 0, 0, 100000)),
+    unlockedTitles: Array.isArray(o.unlockedTitles) && o.unlockedTitles.length > 0
+      ? Array.from(new Set(o.unlockedTitles.filter((t): t is string => typeof t === 'string')))
+      : ['Survivor'],
+    activeTitle: typeof o.activeTitle === 'string' && o.activeTitle.trim() ? o.activeTitle : 'Survivor',
   };
 }
 
@@ -122,6 +188,7 @@ export function createInitialSave(now = Date.now()): SaveData {
     favoriteLoadout: ['ash_carbine', 'grim_shotty', 'ward_pistol'],
     brStats: createDefaultBrStats(),
     outfit: { ...DEFAULT_CHARACTER_OUTFIT },
+    freeFireMeta: createDefaultFreeFireMeta(now),
   };
 }
 
@@ -383,6 +450,7 @@ function sanitizeSave(raw: unknown): SaveData {
         dyeColor: dye,
       };
     })(),
+    freeFireMeta: normalizeFreeFireMeta(obj.freeFireMeta),
   };
 }
 
@@ -857,6 +925,47 @@ export function settleBrMatch(
   const totalCores = safeCores + rankBonusCores;
   const nextSeasonXp = save.brStats.seasonXp + safeXp;
   const countedAsBr = params.mode !== 'training';
+  const safeHeadshots = Math.floor(sanitizeNumber(params.headshots, 0, 0, 200));
+  const safeRevives = Math.floor(sanitizeNumber(params.revives, 0, 0, 50));
+
+  // Free Fire RP & Daily Mission progression
+  const meta = normalizeFreeFireMeta(save.freeFireMeta);
+  const rpDelta = calculateMatchRpDelta({
+    mode: params.mode,
+    placement: params.placement,
+    totalPlayers: params.totalPlayers,
+    victory: params.victory,
+    playerKills: safeKills,
+    monsterKills: safeMonsterKills,
+    headshots: safeHeadshots,
+    survivalSeconds: safeTime,
+    currentRp: meta.rankPoints,
+  });
+  const nextRp = Math.max(0, meta.rankPoints + rpDelta);
+  const rankTier = getFreeFireRankForRp(nextRp);
+
+  const medals: string[] = [];
+  if (params.victory) medals.push('BOOYAH');
+  if (safeKills >= 5 || safeDamage >= 600) medals.push('MVP');
+  if (safeMonsterKills >= 3) medals.push('GHOST SLAYER');
+  if (safeHeadshots >= 2) medals.push('SHARPSHOOTER');
+  if (safeRevives >= 1) medals.push('SAVIOR');
+  if (params.placement <= 3 && !params.victory) medals.push('FINALIST');
+
+  const nextMeta: FreeFireMetaState = {
+    ...meta,
+    rankPoints: nextRp,
+    highestRp: Math.max(meta.highestRp, nextRp),
+    dailyStats: countedAsBr
+      ? {
+          matches: meta.dailyStats.matches + 1,
+          kills: meta.dailyStats.kills + safeKills,
+          ghosts: meta.dailyStats.ghosts + safeMonsterKills,
+          damage: meta.dailyStats.damage + safeDamage,
+          wins: meta.dailyStats.wins + (params.victory ? 1 : 0),
+        }
+      : meta.dailyStats,
+  };
 
   const nextSave: SaveData = {
     ...save,
@@ -879,8 +988,9 @@ export function settleBrMatch(
       topTenFinishes:
         save.brStats.topTenFinishes + (countedAsBr && params.placement <= 10 ? 1 : 0),
       seasonXp: nextSeasonXp,
-      seasonTier: getSeasonTier(nextSeasonXp),
+      seasonTier: rankTier.label,
     },
+    freeFireMeta: nextMeta,
   };
 
   persistSave(nextSave);
@@ -897,8 +1007,8 @@ export function settleBrMatch(
       monsterKills: safeMonsterKills,
       damageDealt: safeDamage,
       survivalSeconds: safeTime,
-      headshots: Math.floor(sanitizeNumber(params.headshots, 0, 0, 200)),
-      revives: Math.floor(sanitizeNumber(params.revives, 0, 0, 50)),
+      headshots: safeHeadshots,
+      revives: safeRevives,
       xpEarned: safeXp,
       ghostCoresEarned: totalCores,
       diamondRetained,
@@ -908,7 +1018,130 @@ export function settleBrMatch(
       rankName: nextRankDef.name,
       causeOfDeath: params.causeOfDeath,
       isOfflineBots: params.isOfflineBots,
+      rpDelta,
+      rpAfter: nextRp,
+      rankTierLabel: rankTier.label,
+      rankTierColor: rankTier.color,
+      medals,
     },
   };
 }
+
+export function claimHorrorPassTier(save: SaveData, tier: number): SaveData {
+  const def = HORROR_PASS_TIERS.find((t) => t.tier === tier);
+  if (!def) return save;
+  const meta = normalizeFreeFireMeta(save.freeFireMeta);
+  if (meta.claimedPassTiers.includes(tier) || save.brStats.seasonXp < def.requiredXp) return save;
+
+  const inv = { ...save.inventory };
+  if (def.medkits) inv.medkit = (inv.medkit ?? 0) + def.medkits;
+  if (def.salt) inv.ghost_salt = (inv.ghost_salt ?? 0) + def.salt;
+  const titles = def.title
+    ? Array.from(new Set([...meta.unlockedTitles, def.title]))
+    : meta.unlockedTitles;
+
+  const next: SaveData = {
+    ...save,
+    ghostCores: save.ghostCores + def.cores,
+    diamondWallet: save.diamondWallet + def.diamonds,
+    inventory: inv,
+    freeFireMeta: {
+      ...meta,
+      claimedPassTiers: [...meta.claimedPassTiers, tier],
+      unlockedTitles: titles,
+    },
+  };
+  persistSave(next);
+  return next;
+}
+
+export function claimDailyMission(save: SaveData, missionId: string): SaveData {
+  const m = DAILY_MISSIONS.find((d) => d.id === missionId);
+  if (!m) return save;
+  const meta = normalizeFreeFireMeta(save.freeFireMeta);
+  if (meta.claimedDailyIds.includes(missionId)) return save;
+  if ((meta.dailyStats[m.statKey] ?? 0) < m.target) return save;
+
+  const nextXp = save.xp + m.rewardXp;
+  const nextRank = getRankForXp(nextXp).rank;
+  const next: SaveData = {
+    ...save,
+    xp: nextXp,
+    rank: nextRank,
+    ghostCores: save.ghostCores + m.rewardCores,
+    diamondWallet: save.diamondWallet + m.rewardDiamonds,
+    brStats: { ...save.brStats, seasonXp: save.brStats.seasonXp + m.rewardXp },
+    freeFireMeta: {
+      ...meta,
+      claimedDailyIds: [...meta.claimedDailyIds, missionId],
+    },
+  };
+  persistSave(next);
+  return next;
+}
+
+export function claimDailyCheckIn(save: SaveData): SaveData {
+  const meta = normalizeFreeFireMeta(save.freeFireMeta);
+  const today = getTodayDayKey();
+  if (meta.lastCheckInDay === today) return save;
+  const nextDay = meta.checkInStreak >= 7 ? 1 : meta.checkInStreak + 1;
+  const reward = CHECK_IN_REWARDS.find((r) => r.day === nextDay) ?? CHECK_IN_REWARDS[0];
+  const inv = { ...save.inventory };
+  if (reward.item && reward.itemQty) {
+    inv[reward.item] = (inv[reward.item] ?? 0) + reward.itemQty;
+  }
+  const next: SaveData = {
+    ...save,
+    ghostCores: save.ghostCores + reward.cores,
+    diamondWallet: save.diamondWallet + reward.diamonds,
+    inventory: inv,
+    freeFireMeta: {
+      ...meta,
+      checkInStreak: nextDay,
+      lastCheckInDay: today,
+    },
+  };
+  persistSave(next);
+  return next;
+}
+
+export function spinRoyaleCrate(save: SaveData): { save: SaveData; prize: RoyalePrizeDef | null } {
+  if (save.ghostCores < ROYALE_SPIN_COST_CORES) return { save, prize: null };
+  const meta = normalizeFreeFireMeta(save.freeFireMeta);
+  const prize = rollRoyalePrize();
+  const inv = { ...save.inventory };
+  if (prize.item && prize.itemQty) {
+    inv[prize.item] = (inv[prize.item] ?? 0) + prize.itemQty;
+  }
+  const titles = prize.title
+    ? Array.from(new Set([...meta.unlockedTitles, prize.title]))
+    : meta.unlockedTitles;
+
+  const next: SaveData = {
+    ...save,
+    ghostCores: save.ghostCores - ROYALE_SPIN_COST_CORES + (prize.cores ?? 0),
+    diamondWallet: save.diamondWallet + (prize.diamonds ?? 0),
+    inventory: inv,
+    outfit: prize.dye ? { ...save.outfit, dyeColor: prize.dye } : save.outfit,
+    freeFireMeta: {
+      ...meta,
+      spinCount: meta.spinCount + 1,
+      unlockedTitles: titles,
+    },
+  };
+  persistSave(next);
+  return { save: next, prize };
+}
+
+export function setActivePlayerTitle(save: SaveData, title: string): SaveData {
+  const meta = normalizeFreeFireMeta(save.freeFireMeta);
+  if (!meta.unlockedTitles.includes(title)) return save;
+  const next: SaveData = {
+    ...save,
+    freeFireMeta: { ...meta, activeTitle: title },
+  };
+  persistSave(next);
+  return next;
+}
+
 
