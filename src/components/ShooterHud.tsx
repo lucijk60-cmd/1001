@@ -8,8 +8,8 @@ import {
   Pause,
   Shield,
   Skull,
-  Sparkles,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import {
   BANGLADESH_BRIDGES,
@@ -647,7 +647,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
                   : 'border-white/10 bg-[#090c10]/80 text-[#64748b]'
               }`}
             >
-              <Sparkles className="h-3 w-3" />
+              <Zap className="h-3 w-3" />
               [X] {hud.skillName} {skillReady ? '' : `${Math.ceil(hud.skillCooldown)}s`}
             </button>
             <span className="hidden items-center gap-1 border border-white/10 bg-[#090c10]/70 px-2 py-0.5 text-[#94a3b8] sm:flex">

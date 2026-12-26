@@ -12,7 +12,6 @@ import {
   Heart,
   RefreshCw,
   RotateCw,
-  Sparkles,
   Zap,
 } from 'lucide-react';
 
@@ -238,7 +237,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     : 'border-white/10 bg-black/45 text-white/30'
                 }`}
               >
-                <Sparkles className="h-4 w-4" />
+                <Zap className="h-4 w-4" />
               </button>
               <button
                 type="button"

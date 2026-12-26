@@ -5,10 +5,10 @@ import {
   Crosshair,
   Download,
   Globe,
+  Info,
   Maximize2,
   Play,
   RotateCcw,
-  Server,
   Settings,
   Shield,
   Skull,
@@ -29,6 +29,7 @@ import { MultiplayerModal } from './components/MultiplayerModal';
 import { RunSummaryModal } from './components/RunSummaryModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShooterHud } from './components/ShooterHud';
+import { SquadLobbyPanel } from './components/SquadLobbyPanel';
 import { TouchControls } from './components/TouchControls';
 import { BattleRoyaleEngine } from './game/brEngine';
 import { CHARACTER_MAP } from './game/characters';
@@ -36,6 +37,7 @@ import { CURSED_REGIONS, GAME_MODES } from './game/constants';
 import { HorrorGameEngine } from './game/engine';
 import {
   MultiplayerClient,
+  settleExtractionOnServer,
   submitLeaderboardEntry,
   type MultiplayerStatus,
 } from './game/multiplayer';
@@ -67,6 +69,8 @@ import type {
   ModalPanel,
   RunSummary,
   SaveData,
+  SquadChatMessage,
+  SquadRoomSnapshot,
   UpgradeKey,
 } from './game/types';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -105,6 +109,24 @@ export default function App() {
   const [hospSummary, setHospSummary] = useState<RunSummary | null>(null);
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
   const [onlineCount, setOnlineCount] = useState<number>(0);
+  const [localPlayerId, setLocalPlayerId] = useState<string | null>(null);
+  const [squadRoom, setSquadRoom] = useState<SquadRoomSnapshot | null>(null);
+  const squadRoomRef = useRef<SquadRoomSnapshot | null>(null);
+  squadRoomRef.current = squadRoom;
+  const [chatMessages, setChatMessages] = useState<SquadChatMessage[]>([]);
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voicePeerCount, setVoicePeerCount] = useState(0);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const voiceAudiosRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const pendingRoomCodeRef = useRef<string | null>(
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('room')?.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || null
+      : null
+  );
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [loadState, setLoadState] = useState<{ active: boolean; pct: number; label: string }>({
     active: true,
@@ -143,6 +165,22 @@ export default function App() {
     };
   }, []);
 
+  // Close open modals with Escape key even when in the lobby or summary screens
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showIOSGuide) {
+        setShowIOSGuide(false);
+        return;
+      }
+      if (modalRef.current !== null && screenRef.current !== 'playing') {
+        setModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showIOSGuide]);
+
   const toggleMobileFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -170,6 +208,97 @@ export default function App() {
     );
   };
 
+  // WebRTC voice helpers (real audio relay signaled over /ws)
+  const closeVoicePeer = (peerId: string) => {
+    const pc = voicePeersRef.current.get(peerId);
+    if (pc) {
+      pc.close();
+      voicePeersRef.current.delete(peerId);
+    }
+    const audio = voiceAudiosRef.current.get(peerId);
+    if (audio) {
+      audio.srcObject = null;
+      audio.remove();
+      voiceAudiosRef.current.delete(peerId);
+    }
+    setVoicePeerCount(voicePeersRef.current.size);
+  };
+
+  const stopVoiceChat = () => {
+    for (const pid of Array.from(voicePeersRef.current.keys())) {
+      closeVoicePeer(pid);
+    }
+    if (voiceStreamRef.current) {
+      voiceStreamRef.current.getTracks().forEach((t) => t.stop());
+      voiceStreamRef.current = null;
+    }
+    setVoiceActive(false);
+    setVoiceMuted(false);
+    setVoicePeerCount(0);
+  };
+
+  const ensureVoicePeer = (peerId: string, initiateOffer: boolean): RTCPeerConnection | null => {
+    const existing = voicePeersRef.current.get(peerId);
+    if (existing) return existing;
+    const stream = voiceStreamRef.current;
+    if (!stream || typeof RTCPeerConnection === 'undefined') return null;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        mpClientRef.current?.send({
+          type: 'rtc:signal',
+          targetPlayerId: peerId,
+          signal: { type: 'candidate', candidate: ev.candidate.toJSON() },
+        });
+      }
+    };
+    pc.ontrack = (ev) => {
+      let audio = voiceAudiosRef.current.get(peerId);
+      if (!audio) {
+        audio = document.createElement('audio');
+        audio.autoplay = true;
+        audio.style.display = 'none';
+        document.body.appendChild(audio);
+        voiceAudiosRef.current.set(peerId, audio);
+      }
+      audio.srcObject = ev.streams[0];
+      void audio.play().catch(() => {});
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') {
+        closeVoicePeer(peerId);
+      }
+    };
+
+    voicePeersRef.current.set(peerId, pc);
+    setVoicePeerCount(voicePeersRef.current.size);
+
+    if (initiateOffer) {
+      void pc
+        .createOffer()
+        .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+        .then((offer) => {
+          mpClientRef.current?.send({
+            type: 'rtc:signal',
+            targetPlayerId: peerId,
+            signal: { type: 'offer', sdp: offer.sdp },
+          });
+        })
+        .catch(() => {});
+    }
+    return pc;
+  };
+
+  // Sync live squad room members onto the 3D Padma Riverside podium whenever roster or engine changes
+  useEffect(() => {
+    brEngineRef.current?.syncSquadLobbyMembers(squadRoom?.members ?? [], localPlayerId);
+  }, [squadRoom, localPlayerId, engineKind]);
+
   // Connect to the built-in Node.js WebSocket multiplayer server (/ws)
   useEffect(() => {
     const client = new MultiplayerClient();
@@ -178,8 +307,99 @@ export default function App() {
     const unsubMsg = client.onMessage((msg) => {
       if (msg.type === 'server:welcome') {
         setOnlineCount(msg.onlinePlayers);
+        setLocalPlayerId(msg.playerId);
+        // Auto-join invite link ?room=CODE once connected
+        if (pendingRoomCodeRef.current) {
+          const code = pendingRoomCodeRef.current;
+          pendingRoomCodeRef.current = null;
+          const chId = saveRef.current.selectedCharacter;
+          client.send({
+            type: 'room:join',
+            roomCode: code,
+            playerName: saveRef.current.playerName || CHARACTER_MAP[chId]?.name || 'Survivor',
+            characterId: chId,
+          });
+        }
         return;
       }
+      if (msg.type === 'error') {
+        setRoomError(msg.message);
+        return;
+      }
+      if (msg.type === 'room:update') {
+        setSquadRoom(msg.room);
+        setOnlineCount(msg.room.members.length);
+        setRoomError(null);
+        if (voiceStreamRef.current) {
+          const myId = client.getLocalPlayerId();
+          const activeIds = new Set(msg.room.members.map((m) => m.playerId));
+          for (const pid of Array.from(voicePeersRef.current.keys())) {
+            if (!activeIds.has(pid)) closeVoicePeer(pid);
+          }
+          for (const m of msg.room.members) {
+            if (myId && m.playerId !== myId && myId < m.playerId) {
+              ensureVoicePeer(m.playerId, true);
+            }
+          }
+        }
+        return;
+      }
+      if (msg.type === 'room:chat') {
+        setChatMessages((prev) => [...prev.slice(-39), msg.message]);
+        return;
+      }
+      if (msg.type === 'match:start') {
+        setSquadRoom(msg.room);
+        setRoomError(null);
+        const targetMode = (
+          msg.mode === 'br_solo' ||
+          msg.mode === 'br_duo' ||
+          msg.mode === 'br_squad' ||
+          msg.mode === 'ghost_hunt' ||
+          msg.mode === 'boss_survival' ||
+          msg.mode === 'ranked_survival' ||
+          msg.mode === 'training'
+            ? msg.mode
+            : 'br_squad'
+        ) as GameModeId;
+        setModal(null);
+        setBrSummary(null);
+        setHospSummary(null);
+        setScreen('playing');
+        if (brEngineRef.current) {
+          brEngineRef.current.startMatch(targetMode);
+        } else {
+          setEngineKind('br');
+          window.setTimeout(() => brEngineRef.current?.startMatch(targetMode), 60);
+        }
+        return;
+      }
+      if (msg.type === 'rtc:signal') {
+        const sig = msg.signal as { type?: string; sdp?: string; candidate?: RTCIceCandidateInit };
+        if (!voiceStreamRef.current) return;
+        const pc = ensureVoicePeer(msg.fromPlayerId, false);
+        if (!pc) return;
+        if (sig.type === 'offer' && sig.sdp) {
+          void pc
+            .setRemoteDescription({ type: 'offer', sdp: sig.sdp })
+            .then(() => pc.createAnswer())
+            .then((ans) => pc.setLocalDescription(ans).then(() => ans))
+            .then((ans) => {
+              client.send({
+                type: 'rtc:signal',
+                targetPlayerId: msg.fromPlayerId,
+                signal: { type: 'answer', sdp: ans.sdp },
+              });
+            })
+            .catch(() => {});
+        } else if (sig.type === 'answer' && sig.sdp) {
+          void pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp }).catch(() => {});
+        } else if (sig.type === 'candidate' && sig.candidate) {
+          void pc.addIceCandidate(sig.candidate).catch(() => {});
+        }
+        return;
+      }
+
       const eng = brEngineRef.current;
       if (!eng) return;
       const myId = client.getLocalPlayerId();
@@ -229,6 +449,7 @@ export default function App() {
 
     return () => {
       window.clearInterval(syncId);
+      stopVoiceChat();
       unsubStatus();
       unsubMsg();
       client.disconnect();
@@ -468,6 +689,13 @@ export default function App() {
         setModal(null);
         setScreen('summary');
         engine.setScreen('summary');
+        void settleExtractionOnServer({
+          runId,
+          outcome,
+          diamondCollected: stats.diamondCollected,
+          diamondValue: stats.diamondRunValue,
+          ghostCoresEarned: stats.ghostCoresEarned,
+        });
       },
     });
     hospitalEngineRef.current = engine;
@@ -571,12 +799,110 @@ export default function App() {
     setHospSummary(null);
     setScreen('menu');
     mpClientRef.current?.send({ type: 'queue:leave' });
+    setSquadRoom(null);
+    setChatMessages([]);
+    stopVoiceChat();
     brEngineRef.current?.clearRemotePlayers();
+    brEngineRef.current?.syncSquadLobbyMembers([], localPlayerId);
     if (engineKind === 'hospital') {
       setEngineKind('br');
     } else {
       brEngineRef.current?.setScreen('menu');
     }
+  };
+
+  const handleCreateSquadRoom = () => {
+    setRoomError(null);
+    const chId = saveRef.current.selectedCharacter;
+    mpClientRef.current?.send({
+      type: 'room:create',
+      mode: 'br_squad',
+      playerName: saveRef.current.playerName || CHARACTER_MAP[chId]?.name || 'Survivor',
+      characterId: chId,
+      maxPlayers: 4,
+    });
+  };
+
+  const handleJoinSquadByCode = (code: string) => {
+    setRoomError(null);
+    const chId = saveRef.current.selectedCharacter;
+    mpClientRef.current?.send({
+      type: 'room:join',
+      roomCode: code,
+      playerName: saveRef.current.playerName || CHARACTER_MAP[chId]?.name || 'Survivor',
+      characterId: chId,
+    });
+  };
+
+  const handleRandomSquadMatch = () => {
+    setRoomError(null);
+    const chId = saveRef.current.selectedCharacter;
+    mpClientRef.current?.send({
+      type: 'room:matchmake',
+      mode: 'br_squad',
+      playerName: saveRef.current.playerName || CHARACTER_MAP[chId]?.name || 'Survivor',
+      characterId: chId,
+    });
+  };
+
+  const handleLeaveSquadRoom = () => {
+    mpClientRef.current?.send({ type: 'queue:leave' });
+    setSquadRoom(null);
+    setChatMessages([]);
+    setRoomError(null);
+    stopVoiceChat();
+    brEngineRef.current?.syncSquadLobbyMembers([], localPlayerId);
+  };
+
+  const handleToggleSquadReady = () => {
+    const me = squadRoomRef.current?.members.find((m) => m.playerId === localPlayerId);
+    if (!me) return;
+    mpClientRef.current?.send({ type: 'room:ready', ready: !me.ready });
+  };
+
+  const handleStartSquadMatch = () => {
+    mpClientRef.current?.send({ type: 'room:start' });
+  };
+
+  const handleSendSquadChat = (text: string) => {
+    mpClientRef.current?.send({ type: 'room:chat', text });
+  };
+
+  const handleToggleVoice = async () => {
+    setVoiceError(null);
+    if (voiceActive) {
+      stopVoiceChat();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceError('Voice chat requires HTTPS microphone access in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      setVoiceActive(true);
+      setVoiceMuted(false);
+      const members = squadRoomRef.current?.members ?? [];
+      for (const m of members) {
+        if (localPlayerId && m.playerId !== localPlayerId) {
+          ensureVoicePeer(m.playerId, true);
+        }
+      }
+    } catch {
+      setVoiceError('Microphone permission denied or no mic detected.');
+      setVoiceActive(false);
+    }
+  };
+
+  const handleToggleVoiceMute = () => {
+    const stream = voiceStreamRef.current;
+    if (!stream) return;
+    const nextMuted = !voiceMuted;
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = !nextMuted;
+    });
+    setVoiceMuted(nextMuted);
   };
 
   const handleResume = () => {
@@ -608,6 +934,13 @@ export default function App() {
   const handleSelectCharacter = (id: CharacterId) => {
     const next = selectCharacter(saveRef.current, id);
     commitSave(next);
+    if (squadRoomRef.current) {
+      mpClientRef.current?.send({
+        type: 'room:character',
+        characterId: id,
+        playerName: next.playerName || CHARACTER_MAP[id]?.name || 'Survivor',
+      });
+    }
   };
 
   const handleUnlockCharacter = (id: CharacterId) => {
@@ -676,70 +1009,71 @@ export default function App() {
       {/* ==================== BATTLE ROYALE HORROR LOBBY ==================== */}
       {screen === 'menu' && (
         <div className="fixed inset-0 z-10 flex flex-col justify-between px-safe pt-safe pb-safe sm:p-6 md:p-8">
-          {/* Top Bar: Identity, Wallet, Rank & System Icons */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="border-l-2 border-[#c23030] pl-3">
-              <h1 className="font-display text-2xl font-semibold tracking-wider text-white sm:text-3xl leading-none">
+          {/* Top Bar: Identity, Wallet, Rank & Utility Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl font-semibold tracking-wider text-white sm:text-3xl leading-none whitespace-nowrap">
                 DON&apos;T LOOK BEHIND
               </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#94a3b8]">
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#a3aebf]">
                 <span>Rank {rankDef.rank} · {rankDef.name}</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-amber-300/90">{save.brStats.seasonTier}</span>
+                <span className="text-amber-300/95">{save.brStats.seasonTier}</span>
                 <span aria-hidden="true">·</span>
                 <span className={mpStatus === 'connected' ? 'text-emerald-300' : 'text-[#cbd5e1]'}>
                   {mpStatus === 'connected'
-                    ? `Node.js Server Live${onlineCount > 0 ? ` (${onlineCount})` : ''} · AI Fill`
-                    : 'Offline AI Mode (Bots)'}
+                    ? `Server Live${onlineCount > 0 ? ` (${onlineCount} online)` : ''} · AI Fill`
+                    : 'Offline AI Mode'}
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-xs">
-              <div className="border border-cyan-400/35 bg-[#08161b]/90 px-2.5 py-1 text-cyan-200">
-                ◆ {save.diamondWallet}
-              </div>
-              <div className="border border-white/15 bg-[#090c10]/90 px-2.5 py-1 text-[#7fe4f2]">
-                {save.ghostCores} Cores
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <div className="flex items-center gap-2 font-mono-num text-[#e2e8f0] pr-1">
+                <span className="text-cyan-200 whitespace-nowrap">{save.diamondWallet} Diamonds</span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span className="text-[#7fe4f2] whitespace-nowrap">{save.ghostCores} Cores</span>
               </div>
               <button
                 type="button"
                 onClick={toggleMobileRouteMode}
                 aria-label="Toggle Mobile Mode"
                 title="Mobile Touch Mode (/mobile)"
-                className={`flex h-8 items-center gap-1 border px-2 text-[10px] font-semibold uppercase tracking-wide ${
+                className={`flex h-10 items-center gap-1.5 border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                   isMobileRoute
                     ? 'border-emerald-400/60 bg-[#0b211a]/92 text-emerald-200'
-                    : 'border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45'
+                    : 'border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white'
                 }`}
               >
-                <Smartphone className="h-3.5 w-3.5" />
+                <Smartphone className="h-4 w-4 shrink-0" />
                 <span className="hidden sm:inline">{isMobileRoute ? 'Mobile On' : 'Mobile'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => void toggleMobileFullscreen()}
                 aria-label="Fullscreen"
-                title="Fullscreen & Landscape"
-                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
+                title="Fullscreen and Landscape"
+                className="flex h-10 w-10 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white transition-colors"
               >
-                <Maximize2 className="h-3.5 w-3.5" />
+                <Maximize2 className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => handleOpenModal('multiplayer')}
-                aria-label="Multiplayer status"
-                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-amber-300/60 hover:text-amber-200"
+                onClick={() => handleOpenModal('credits')}
+                aria-label="About and architecture"
+                title="About & Architecture"
+                className="flex h-10 w-10 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white transition-colors"
               >
-                <Server className="h-3.5 w-3.5" />
+                <Info className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenModal('settings')}
                 aria-label="Settings"
-                className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45"
+                title="Settings"
+                className="flex h-10 w-10 items-center justify-center border border-white/15 bg-[#090c10]/90 text-[#cbd5e1] hover:border-white/45 hover:text-white transition-colors"
               >
-                <Settings className="h-3.5 w-3.5" />
+                <Settings className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -814,17 +1148,43 @@ export default function App() {
             </nav>
           </div>
 
-          {/* Bottom Bar: Career Stats (left) + Mode Selector & PLAY CTA (right) */}
+          {/* Bottom Bar: 4-Slot Squad Lobby + Career Stats (left) + Mode Selector & PLAY CTA (right) */}
           <div className="flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-end">
-            <div className="flex flex-wrap items-center gap-3 border border-white/10 bg-[#090c10]/85 px-3 py-2 text-[11px] font-mono-num text-[#94a3b8]">
-              <span className="flex items-center gap-1">
-                <Award className="h-3.5 w-3.5 text-amber-300" /> Wins: {save.brStats.wins}
-              </span>
-              <span className="flex items-center gap-1">
-                <Skull className="h-3.5 w-3.5 text-[#ef4444]" /> Kills: {save.brStats.playerKills}
-              </span>
-              <span>Ghosts: {save.brStats.monsterKills}</span>
-              <span>Best: {save.bestSurvivalSeconds}s</span>
+            <div className="flex flex-col gap-2">
+              <SquadLobbyPanel
+                squadRoom={squadRoom}
+                localPlayerId={localPlayerId}
+                mpStatus={mpStatus}
+                voiceActive={voiceActive}
+                voiceMuted={voiceMuted}
+                voiceError={voiceError}
+                voicePeerCount={voicePeerCount}
+                chatMessages={chatMessages}
+                roomError={roomError}
+                onCreateRoom={handleCreateSquadRoom}
+                onJoinRoomByCode={handleJoinSquadByCode}
+                onMatchmake={handleRandomSquadMatch}
+                onLeaveRoom={handleLeaveSquadRoom}
+                onToggleReady={handleToggleSquadReady}
+                onStartSquadMatch={handleStartSquadMatch}
+                onToggleVoice={() => void handleToggleVoice()}
+                onToggleVoiceMute={handleToggleVoiceMute}
+                onSendChat={handleSendSquadChat}
+                onClearError={() => {
+                  setRoomError(null);
+                  setVoiceError(null);
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-3 border border-white/10 bg-[#090c10]/85 px-3 py-1.5 text-[11px] font-mono-num text-[#94a3b8]">
+                <span className="flex items-center gap-1">
+                  <Award className="h-3.5 w-3.5 text-amber-300" /> Wins: {save.brStats.wins}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Skull className="h-3.5 w-3.5 text-[#ef4444]" /> Kills: {save.brStats.playerKills}
+                </span>
+                <span>Ghosts: {save.brStats.monsterKills}</span>
+                <span>Best: {save.bestSurvivalSeconds}s</span>
+              </div>
             </div>
 
             <div className="flex flex-col gap-2 sm:w-64">
@@ -945,7 +1305,15 @@ export default function App() {
 
       {/* iOS Safari Home Screen Install Guide Modal */}
       {showIOSGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Install on iPhone or iPad"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowIOSGuide(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        >
           <div className="w-full max-w-sm border border-white/20 bg-[#0b0e13] p-5 text-xs text-[#cbd5e1]">
             <h3 className="font-display text-base font-semibold text-white">
               Install on iPhone / iPad
@@ -1050,22 +1418,30 @@ export default function App() {
 
       {/* ==================== MODE SELECTOR MODAL ==================== */}
       {modal === 'modes' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select Game Mode"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleCloseModal();
+          }}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6"
+        >
           <div className="flex max-h-[90vh] w-full max-w-3xl flex-col border border-white/15 bg-[#0b0e13]">
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
               <div>
                 <h2 className="font-display text-lg font-semibold tracking-wide text-white">
                   Select Game Mode
                 </h2>
-                <p className="text-xs text-[#8e99aa]">
-                  All matches currently run offline with AI survivors & monsters until a multiplayer server is configured.
+                <p className="text-xs text-[#9aa3b2]">
+                  Human players in the same room sync live via the built-in Node.js WebSocket server; remaining slots are filled with labeled AI combatants.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
                 aria-label="Close modes"
-                className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+                className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>

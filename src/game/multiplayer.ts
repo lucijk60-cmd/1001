@@ -4,6 +4,12 @@
  * on the same origin (`/ws`), or to `VITE_MP_SERVER_URL` when overridden.
  */
 
+import type {
+  ExtractionSettlementReceipt,
+  SquadChatMessage,
+  SquadRoomSnapshot,
+} from './types';
+
 export type MultiplayerStatus = 'not_configured' | 'disconnected' | 'connecting' | 'connected' | 'error';
 
 export type ClientNetMessage =
@@ -17,6 +23,35 @@ export type ClientNetMessage =
       y?: number;
       z?: number;
       yaw?: number;
+    }
+  | {
+      type: 'room:create';
+      mode: string;
+      playerName: string;
+      characterId: string;
+      maxPlayers?: number;
+    }
+  | {
+      type: 'room:join';
+      roomCode?: string;
+      roomId?: string;
+      playerName: string;
+      characterId: string;
+    }
+  | {
+      type: 'room:matchmake';
+      mode: string;
+      playerName: string;
+      characterId: string;
+    }
+  | { type: 'room:ready'; ready: boolean }
+  | { type: 'room:character'; characterId: string; playerName?: string }
+  | { type: 'room:start' }
+  | { type: 'room:chat'; text: string }
+  | {
+      type: 'rtc:signal';
+      targetPlayerId: string;
+      signal: Record<string, unknown>;
     }
   | {
       type: 'queue:join';
@@ -63,9 +98,37 @@ export type ServerNetMessage =
       runtime: string;
       onlinePlayers: number;
       roomCount: number;
-      rooms: Array<{ roomId: string; mode: string; players: number; maxPlayers: number }>;
+      rooms: Array<{ roomId: string; roomCode?: string; mode: string; players: number; maxPlayers: number; inMatch?: boolean }>;
     }
-  | { type: 'room:init'; roomId: string; seed: number; mode: string; players: RemotePlayerSnapshot[]; zone: ZoneSnapshot }
+  | {
+      type: 'room:init';
+      roomId: string;
+      roomCode?: string;
+      hostId?: string;
+      inMatch?: boolean;
+      maxPlayers?: number;
+      diamondRoom?: string;
+      diamondValue?: number;
+      seed: number;
+      mode: string;
+      players: RemotePlayerSnapshot[];
+      zone: ZoneSnapshot;
+    }
+  | { type: 'room:update'; room: SquadRoomSnapshot }
+  | { type: 'room:chat'; message: SquadChatMessage }
+  | {
+      type: 'match:start';
+      room: SquadRoomSnapshot;
+      seed: number;
+      diamondRoom: string;
+      diamondValue: number;
+      mode: string;
+    }
+  | {
+      type: 'rtc:signal';
+      fromPlayerId: string;
+      signal: Record<string, unknown>;
+    }
   | { type: 'state:delta'; tick: number; players: Partial<RemotePlayerSnapshot>[]; removedIds?: string[]; zone?: ZoneSnapshot }
   | {
       type: 'combat:fire';
@@ -83,6 +146,8 @@ export interface RemotePlayerSnapshot {
   playerId: string;
   playerName: string;
   teamId: number;
+  slotIndex?: number;
+  ready?: boolean;
   characterId: string;
   x: number;
   y: number;
@@ -312,10 +377,43 @@ export async function submitLeaderboardEntry(entry: {
   }
 }
 
+export async function settleExtractionOnServer(payload: {
+  runId: string;
+  outcome: 'extracted' | 'died';
+  diamondCollected: boolean;
+  diamondValue: number;
+  ghostCoresEarned: number;
+}): Promise<ExtractionSettlementReceipt | null> {
+  try {
+    const res = await fetch('/api/extraction/settle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 409) {
+      return {
+        ok: false,
+        duplicate: true,
+        runId: payload.runId,
+        outcome: payload.outcome,
+        diamondCollected: payload.diamondCollected,
+        diamondRunValue: payload.diamondValue,
+        diamondRetained: 0,
+        diamondLost: 0,
+        ghostCoresEarned: 0,
+      };
+    }
+    if (!res.ok) return null;
+    return (await res.json()) as ExtractionSettlementReceipt;
+  } catch {
+    return null;
+  }
+}
+
 export const MULTIPLAYER_SPEC_SUMMARY = {
-  transport: 'Built-in Node.js WebSocket (/ws) with JSON delta sync',
-  authority: 'Server-validated room membership, bounds checks, rate limits, PvP hit distance checks & duplicate match rejection',
-  tickRate: 'Real-time throttled state deltas (~10 Hz) with smooth client interpolation',
-  squadSupport: 'Mode-based rooms (Solo/Duo/Squad/Custom) + AI bot fill',
+  transport: 'Built-in Node.js WebSocket (/ws) with JSON delta sync & WebRTC voice signaling',
+  authority: 'Server-validated 4-player squad rooms, room codes, host start, PvP hit distance checks & duplicate extraction rejection',
+  tickRate: '10 Hz client sends · 15 Hz coalesced server room delta broadcasts with smooth interpolation',
+  squadSupport: '4-player real squad lobby (Create/Join/Invite/Matchmake/Ready/Voice Chat) + optional AI fill',
   envVar: 'VITE_MP_SERVER_URL',
 };

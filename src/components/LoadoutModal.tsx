@@ -32,40 +32,48 @@ export const LoadoutModal: React.FC<LoadoutModalProps> = ({
     filter === 'all' ? WEAPON_LIST : WEAPON_LIST.filter((w) => w.category === filter);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Armory and Attachments"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6"
+    >
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-white/15 bg-[#0b0e13]">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div>
             <h2 className="font-display text-lg font-semibold tracking-wide text-white">
               Armory & Attachments
             </h2>
-            <p className="text-xs text-[#8e99aa]">
+            <p className="text-xs text-[#9aa3b2]">
               {inTraining
                 ? 'Training Ground active — click any weapon to equip it immediately.'
-                : 'Loot weapons across the 9 districts or claim Legendary gear from Haunted Airdrops.'}
+                : 'Loot weapons across the 13 Bangladesh sectors or claim Legendary gear from Haunted Airdrops.'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close armory"
-            className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Category Filter Strip */}
-        <div className="flex flex-wrap gap-1 border-b border-white/10 bg-[#080a0d] px-5 py-2">
+        <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#080a0d] px-5 py-2">
           {CATEGORIES.map((c) => (
             <button
               key={c.id}
               type="button"
               onClick={() => setFilter(c.id)}
-              className={`border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+              className={`border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 filter === c.id
                   ? 'border-white/35 bg-[#19202a] text-white'
-                  : 'border-transparent text-[#8e99aa] hover:text-white'
+                  : 'border-transparent text-[#9aa3b2] hover:text-white'
               }`}
             >
               {c.label}

@@ -27,7 +27,7 @@ import {
   updateHumanoidAnimation,
   type HumanoidRig,
 } from './humanoidRig';
-import { buildBangladeshLobby, type BangladeshLobbyRig } from './lobbyScene';
+import { buildBangladeshLobby, type BangladeshLobbyRig, type LobbySlotStatus } from './lobbyScene';
 import {
   buildAirdropMesh,
   buildDiamondMesh,
@@ -49,6 +49,7 @@ import type {
   GraphicsQuality,
   KillFeedItem,
   SaveData,
+  SquadMemberDTO,
 } from './types';
 import { createWaterSkySystem, type WaterSkyRig } from './waterAndSky';
 import { buildDetailedWeaponMesh } from './weaponModels';
@@ -289,6 +290,10 @@ export class BattleRoyaleEngine {
   private saveSnapshot: SaveData;
   private settings: GameSettings;
   private hudTimer = 0;
+  private lastFrameRenderMs = 0;
+  private squadLobbyMembers: SquadMemberDTO[] = [];
+  private squadLobbyLocalId: string | null = null;
+  private squadLobbyRigs = new Map<string, { rig: HumanoidRig; characterId: string; slotIndex: number; ready: boolean }>();
   private lobbyOrbit = 0.28;
   private lobbyAutoSpin = true;
   private lobbyDragPtr: number | null = null;
@@ -462,7 +467,7 @@ export class BattleRoyaleEngine {
     this.sunKey.position.set(55, 82, 48);
     this.sunKey.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality !== 'low';
     if (this.sunKey.castShadow) {
-      const smSize = this.settings.graphicsQuality === 'high' ? 2048 : 1024;
+      const smSize = this.settings.graphicsQuality === 'high' || this.settings.graphicsQuality === 'ultra' ? 2048 : 1024;
       this.sunKey.shadow.mapSize.set(smSize, smSize);
       this.sunKey.shadow.camera.left = -65;
       this.sunKey.shadow.camera.right = 65;
@@ -479,14 +484,18 @@ export class BattleRoyaleEngine {
     const isMobileTouch =
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
-    if (!this.isSoftwareGl && !isMobileTouch && this.settings.graphicsQuality === 'high') {
+    if (
+      !this.isSoftwareGl &&
+      !isMobileTouch &&
+      (this.settings.graphicsQuality === 'high' || this.settings.graphicsQuality === 'ultra')
+    ) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
-        0.28,
+        this.settings.graphicsQuality === 'ultra' ? 0.34 : 0.26,
         0.38,
-        0.9
+        0.88
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
@@ -618,7 +627,11 @@ export class BattleRoyaleEngine {
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
     const dpr = window.devicePixelRatio || 1;
-    const cap = q === 'low' ? 1 : isMobileTouch ? 1.25 : q === 'medium' ? 1.5 : Math.min(2, dpr);
+    let cap = 1.5;
+    if (q === 'low') cap = 1;
+    else if (q === 'medium') cap = isMobileTouch ? 1.15 : 1.35;
+    else if (q === 'high') cap = isMobileTouch ? 1.25 : 1.75;
+    else if (q === 'ultra') cap = isMobileTouch ? 1.5 : 2.0;
     this.renderer.setPixelRatio(Math.min(dpr, cap));
   }
 
@@ -694,6 +707,57 @@ export class BattleRoyaleEngine {
   public clearRemotePlayers(): void {
     for (const id of Array.from(this.remotePlayers.keys())) {
       this.removeRemotePlayer(id);
+    }
+  }
+
+  public syncSquadLobbyMembers(members: SquadMemberDTO[], localPlayerId: string | null): void {
+    this.squadLobbyMembers = members;
+    this.squadLobbyLocalId = localPlayerId;
+
+    const remoteIds = new Set<string>();
+    const slotStates: LobbySlotStatus[] = ['empty', 'empty', 'empty', 'empty'];
+
+    for (const m of members) {
+      const idx = Math.max(0, Math.min(3, m.slotIndex));
+      if (localPlayerId && m.playerId === localPlayerId) {
+        slotStates[idx] = 'local';
+        continue;
+      }
+      slotStates[idx] = m.ready ? 'ready' : 'occupied';
+      remoteIds.add(m.playerId);
+
+      const existing = this.squadLobbyRigs.get(m.playerId);
+      if (existing && existing.characterId !== m.characterId) {
+        this.scene.remove(existing.rig.root);
+        disposeObjectTree(existing.rig.root, this.sharedMaterials);
+        this.squadLobbyRigs.delete(m.playerId);
+      }
+
+      let entry = this.squadLobbyRigs.get(m.playerId);
+      if (!entry) {
+        const ch = CHARACTER_MAP[m.characterId] ?? CHARACTER_MAP.vex;
+        const rig = buildHumanoidRig(ch, this.mats.contactShadow, DEFAULT_OUTFIT);
+        rig.root.visible = this.screen === 'menu';
+        this.scene.add(rig.root);
+        entry = { rig, characterId: m.characterId, slotIndex: idx, ready: m.ready };
+        this.squadLobbyRigs.set(m.playerId, entry);
+      } else {
+        entry.slotIndex = idx;
+        entry.ready = m.ready;
+      }
+    }
+
+    if (members.length === 0) {
+      slotStates[0] = 'local';
+    }
+    this.lobby.setSlotStates(slotStates);
+
+    for (const [pid, entry] of this.squadLobbyRigs.entries()) {
+      if (!remoteIds.has(pid)) {
+        this.scene.remove(entry.rig.root);
+        disposeObjectTree(entry.rig.root, this.sharedMaterials);
+        this.squadLobbyRigs.delete(pid);
+      }
     }
   }
 
@@ -1871,6 +1935,15 @@ export class BattleRoyaleEngine {
 
   private tick(): void {
     if (this.disposed || this.hiddenPaused) return;
+    if (!this.isSoftwareGl && this.settings.fpsCap > 0) {
+      const nowMs = performance.now();
+      const minFrameMs = 1000 / this.settings.fpsCap - 1.5;
+      if (this.lastFrameRenderMs > 0 && nowMs - this.lastFrameRenderMs < minFrameMs) {
+        this.scheduleNextFrame();
+        return;
+      }
+      this.lastFrameRenderMs = nowMs;
+    }
     const dt = Math.min(this.clock.getDelta(), 0.08);
     const elapsed = this.clock.elapsedTime;
 
@@ -1923,7 +1996,11 @@ export class BattleRoyaleEngine {
       for (const rp of this.remotePlayers.values()) rp.rig.root.visible = false;
     }
 
-    if (this.composer && !this.isSoftwareGl && this.settings.graphicsQuality === 'high') {
+    if (
+      this.composer &&
+      !this.isSoftwareGl &&
+      (this.settings.graphicsQuality === 'high' || this.settings.graphicsQuality === 'ultra')
+    ) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -1992,8 +2069,16 @@ export class BattleRoyaleEngine {
     this.waterSky.update(elapsed, dt, focusX, focusZ, this.lightningBoost);
 
     if (this.screen === 'playing') {
-      const viewDist = this.settings.graphicsQuality === 'low' ? 115 : this.settings.graphicsQuality === 'medium' ? 155 : 220;
+      const viewDist =
+        this.settings.graphicsQuality === 'low'
+          ? 115
+          : this.settings.graphicsQuality === 'medium'
+          ? 155
+          : this.settings.graphicsQuality === 'high'
+          ? 220
+          : 280;
       this.world.updateWorld(elapsed, this.px, this.pz, viewDist);
+      for (const entry of this.squadLobbyRigs.values()) entry.rig.root.visible = false;
     } else {
       this.lobby.update(elapsed);
     }
@@ -2004,9 +2089,17 @@ export class BattleRoyaleEngine {
   }
 
   private updateLobbyCamera(dt: number, elapsed: number): void {
-    if (this.lobbyAutoSpin) this.lobbyOrbit += dt * 0.14;
+    if (this.lobbyAutoSpin) this.lobbyOrbit += dt * (this.squadLobbyRigs.size > 0 ? 0.08 : 0.14);
+
+    // Determine local player's assigned slot (0 when solo or host)
+    const localMember = this.squadLobbyLocalId
+      ? this.squadLobbyMembers.find((m) => m.playerId === this.squadLobbyLocalId)
+      : undefined;
+    const localSlotIdx = localMember ? Math.max(0, Math.min(3, localMember.slotIndex)) : 0;
+    const localSlotPos = this.lobby.squadSlots[localSlotIdx] ?? this.lobby.daisCenter;
+
     this.playerRig.root.visible = true;
-    this.playerRig.root.position.copy(this.lobby.daisCenter);
+    this.playerRig.root.position.copy(localSlotPos);
     this.playerRig.root.rotation.y = Math.sin(elapsed * 0.42) * 0.14;
     updateHumanoidAnimation(this.playerRig, {
       dt,
@@ -2022,14 +2115,41 @@ export class BattleRoyaleEngine {
       dead: false,
       pitch: 0,
     });
-    const dist = 4.6;
-    const camAngle = Math.sin(this.lobbyOrbit) * 0.85 + 0.15;
+
+    // Position and animate every real connected remote squad member on their podium slot
+    let phase = 1.2;
+    for (const entry of this.squadLobbyRigs.values()) {
+      const slotPos = this.lobby.squadSlots[Math.max(0, Math.min(3, entry.slotIndex))] ?? this.lobby.daisCenter;
+      entry.rig.root.visible = true;
+      entry.rig.root.position.copy(slotPos);
+      entry.rig.root.rotation.y = (entry.slotIndex === 2 ? -0.22 : 0.2) + Math.sin(elapsed * 0.36 + phase) * 0.08;
+      updateHumanoidAnimation(entry.rig, {
+        dt,
+        elapsed: elapsed + phase,
+        speed: 0,
+        sprinting: false,
+        crouching: false,
+        grounded: true,
+        aiming: entry.ready,
+        swimming: false,
+        reloading: false,
+        healing: false,
+        dead: false,
+        pitch: 0,
+      });
+      phase += 1.4;
+    }
+
+    const hasSquad = this.squadLobbyRigs.size > 0;
+    const dist = hasSquad ? 6.6 : 4.65;
+    const camAngle = Math.sin(this.lobbyOrbit) * (hasSquad ? 0.38 : 0.8) + (hasSquad ? -0.06 : 0.14);
+    const lookX = hasSquad ? -0.35 : 0.18;
     this.camera.position.set(
-      Math.sin(camAngle) * dist - 0.55,
-      this.lobby.daisCenter.y + 1.52,
-      Math.cos(camAngle) * dist + 0.35
+      lookX + Math.sin(camAngle) * dist,
+      this.lobby.daisCenter.y + (hasSquad ? 1.85 : 1.52),
+      Math.cos(camAngle) * dist + (hasSquad ? 0.6 : 0.35)
     );
-    this.camera.lookAt(0.18, this.lobby.daisCenter.y + 1.05, 0);
+    this.camera.lookAt(lookX, this.lobby.daisCenter.y + 1.02, -0.15);
   }
 
   private updatePlaying(dt: number, elapsed: number): void {
@@ -2776,6 +2896,11 @@ export class BattleRoyaleEngine {
 
     this.clearDynamicEntities();
     this.clearRemotePlayers();
+    for (const entry of this.squadLobbyRigs.values()) {
+      this.scene.remove(entry.rig.root);
+      disposeObjectTree(entry.rig.root, this.sharedMaterials);
+    }
+    this.squadLobbyRigs.clear();
     disposeObjectTree(this.playerRig.root, this.sharedMaterials);
     this.world.dispose();
     this.lobby.dispose();

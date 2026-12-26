@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { buildDetailedWeaponMesh } from './weaponModels';
 
+export type LobbySlotStatus = 'empty' | 'occupied' | 'ready' | 'local';
+
 export interface BangladeshLobbyRig {
   group: THREE.Group;
   daisCenter: THREE.Vector3;
+  squadSlots: THREE.Vector3[];
+  setSlotStates: (states: LobbySlotStatus[]) => void;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -210,44 +214,116 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     group.add(curb);
   }
 
-  // === 2. CONCRETE CHARACTER SHOWCASE DAIS WITH 'H' MARKING ===
-  const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(2.35, 2.58, daisTopY, 32)), darkConcreteMat);
-  daisBase.position.set(0, daisTopY * 0.5, 0);
+  // === 2. WIDE 4-SLOT FREE FIRE-STYLE SQUAD SHOWCASE PODIUM ===
+  // Center hero slot (0) stays at (0, daisTopY, 0.25) so solo view frames tightly;
+  // slots 1, 2, 3 arc symmetrically around the platform for real connected squadmates.
+  const squadSlots: THREE.Vector3[] = [
+    new THREE.Vector3(0, daisTopY, 0.28),
+    new THREE.Vector3(-1.82, daisTopY, -0.32),
+    new THREE.Vector3(1.82, daisTopY, -0.32),
+    new THREE.Vector3(-3.35, daisTopY, -0.95),
+  ];
+
+  // Wide curved concrete stage deck supporting all 4 squad slots cleanly
+  const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(4.55, 4.9, daisTopY, 40)), darkConcreteMat);
+  daisBase.scale.set(1.06, 1, 0.72);
+  daisBase.position.set(-0.32, daisTopY * 0.5, -0.18);
   daisBase.receiveShadow = true;
   daisBase.castShadow = true;
   group.add(daisBase);
 
-  const daisTop = new THREE.Mesh(track(new THREE.CylinderGeometry(2.12, 2.15, 0.04, 32)), concreteMat);
-  daisTop.position.set(0, daisTopY - 0.01, 0);
+  const daisTop = new THREE.Mesh(track(new THREE.CylinderGeometry(4.28, 4.35, 0.04, 40)), concreteMat);
+  daisTop.scale.set(1.06, 1, 0.72);
+  daisTop.position.set(-0.32, daisTopY - 0.01, -0.18);
   daisTop.receiveShadow = true;
   group.add(daisTop);
 
-  // Subtle amber-crimson tactical rim ring around dais
+  // Subtle curved outer tactical trim
   const daisRing = new THREE.Mesh(
-    track(new THREE.RingGeometry(1.98, 2.08, 40)),
-    track(new THREE.MeshBasicMaterial({ color: 0xe68a2e, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }))
+    track(new THREE.RingGeometry(4.12, 4.24, 48)),
+    track(new THREE.MeshBasicMaterial({ color: 0xe68a2e, side: THREE.DoubleSide, transparent: true, opacity: 0.42 }))
   );
   daisRing.rotation.x = -Math.PI / 2;
-  daisRing.position.set(0, daisTopY + 0.015, 0);
+  daisRing.scale.set(1.06, 0.72, 1);
+  daisRing.position.set(-0.32, daisTopY + 0.014, -0.18);
   group.add(daisRing);
 
-  // Helipad 'H' stripes on dais center
-  const hMat = track(new THREE.MeshBasicMaterial({ color: 0xe4e8eb, transparent: true, opacity: 0.45 }));
-  const hBarL = new THREE.Mesh(track(new THREE.PlaneGeometry(0.14, 1.0)), hMat);
+  // Helipad 'H' stripes on leader slot (slot 0)
+  const hMat = track(new THREE.MeshBasicMaterial({ color: 0xe4e8eb, transparent: true, opacity: 0.42 }));
+  const hBarL = new THREE.Mesh(track(new THREE.PlaneGeometry(0.12, 0.85)), hMat);
   hBarL.rotation.x = -Math.PI / 2;
-  hBarL.position.set(-0.34, daisTopY + 0.016, 0);
+  hBarL.position.set(-0.3, daisTopY + 0.015, 0.28);
   const hBarR = hBarL.clone();
-  hBarR.position.x = 0.34;
-  const hCross = new THREE.Mesh(track(new THREE.PlaneGeometry(0.68, 0.14)), hMat);
+  hBarR.position.x = 0.3;
+  const hCross = new THREE.Mesh(track(new THREE.PlaneGeometry(0.6, 0.12)), hMat);
   hCross.rotation.x = -Math.PI / 2;
-  hCross.position.set(0, daisTopY + 0.016, 0);
+  hCross.position.set(0, daisTopY + 0.015, 0.28);
   group.add(hBarL, hBarR, hCross);
 
-  // Subtle rim lights embedded at dais perimeter
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+  // Individual tactical standing rings for each of the 4 real squad slots
+  const slotRingMats: THREE.MeshBasicMaterial[] = [];
+  const slotInnerMats: THREE.MeshBasicMaterial[] = [];
+  squadSlots.forEach((slotPos, idx) => {
+    const outerMat = track(
+      new THREE.MeshBasicMaterial({
+        color: idx === 0 ? 0xf59e0b : 0x64748b,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: idx === 0 ? 0.82 : 0.36,
+      })
+    );
+    const innerMat = track(
+      new THREE.MeshBasicMaterial({
+        color: idx === 0 ? 0xf59e0b : 0x334155,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: idx === 0 ? 0.14 : 0.05,
+      })
+    );
+    const outer = new THREE.Mesh(track(new THREE.RingGeometry(0.62, 0.72, 32)), outerMat);
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.set(slotPos.x, daisTopY + 0.018, slotPos.z);
+    const inner = new THREE.Mesh(track(new THREE.CircleGeometry(0.62, 32)), innerMat);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.set(slotPos.x, daisTopY + 0.016, slotPos.z);
+    group.add(outer, inner);
+    slotRingMats.push(outerMat);
+    slotInnerMats.push(innerMat);
+  });
+
+  const setSlotStates = (states: LobbySlotStatus[]) => {
+    slotRingMats.forEach((mat, i) => {
+      const st = states[i] ?? 'empty';
+      const inner = slotInnerMats[i];
+      if (st === 'local') {
+        mat.color.setHex(0xf59e0b);
+        mat.opacity = 0.88;
+        inner.color.setHex(0xf59e0b);
+        inner.opacity = 0.16;
+      } else if (st === 'ready') {
+        mat.color.setHex(0x10b981);
+        mat.opacity = 0.86;
+        inner.color.setHex(0x10b981);
+        inner.opacity = 0.16;
+      } else if (st === 'occupied') {
+        mat.color.setHex(0xeab308);
+        mat.opacity = 0.72;
+        inner.color.setHex(0xeab308);
+        inner.opacity = 0.11;
+      } else {
+        mat.color.setHex(0x64748b);
+        mat.opacity = 0.28;
+        inner.color.setHex(0x334155);
+        inner.opacity = 0.04;
+      }
+    });
+  };
+
+  // Subtle perimeter puck lights on stage edge
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
     const lamp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.1, 0.06, 8)), yellowPaint);
-    lamp.position.set(Math.cos(a) * 2.18, daisTopY + 0.02, Math.sin(a) * 2.18);
+    lamp.position.set(-0.32 + Math.cos(a) * 4.42, daisTopY + 0.02, -0.18 + Math.sin(a) * 3.0);
     group.add(lamp);
   }
 
@@ -704,5 +780,5 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     disposables.forEach((d) => d.dispose());
   };
 
-  return { group, daisCenter, update, dispose };
+  return { group, daisCenter, squadSlots, setSlotStates, update, dispose };
 }

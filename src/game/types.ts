@@ -103,7 +103,8 @@ export interface CharacterOutfit {
   dyeColor: string;
 }
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
+export type FpsCapOption = 30 | 45 | 60 | 0;
 export type CameraMode = 'third-person' | 'first-person';
 export type TouchMode = 'auto' | 'always' | 'off';
 
@@ -146,6 +147,7 @@ export interface InventoryItem {
 
 export interface GameSettings {
   graphicsQuality: GraphicsQuality;
+  fpsCap: FpsCapOption;
   cameraSensitivity: number; // 0.3 to 2.0
   adsSensitivity: number; // 0.3 to 1.5
   cameraMode: CameraMode;
@@ -155,6 +157,50 @@ export interface GameSettings {
   sfxVolume: number; // 0 to 1
   muted: boolean;
   dayNightMode: 'night' | 'dusk' | 'foggy_dawn' | 'day' | 'storm';
+}
+
+export interface SquadMemberDTO {
+  playerId: string;
+  playerName: string;
+  characterId: CharacterId;
+  slotIndex: number;
+  ready: boolean;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+}
+
+export interface SquadRoomSnapshot {
+  roomId: string;
+  roomCode: string;
+  mode: string;
+  hostId: string;
+  inMatch: boolean;
+  maxPlayers: number;
+  seed: number;
+  diamondRoom: string;
+  diamondValue: number;
+  members: SquadMemberDTO[];
+}
+
+export interface SquadChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  ts: number;
+}
+
+export interface ExtractionSettlementReceipt {
+  ok: boolean;
+  runId: string;
+  outcome: 'extracted' | 'died';
+  diamondCollected: boolean;
+  diamondRunValue: number;
+  diamondRetained: number;
+  diamondLost: number;
+  ghostCoresEarned: number;
+  duplicate?: boolean;
 }
 
 export interface RankDefinition {

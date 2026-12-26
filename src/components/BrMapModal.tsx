@@ -41,14 +41,22 @@ export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose }) => {
   const [px, pz] = hud ? toSvg(hud.playerX, hud.playerZ) : [width / 2, height / 2];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Bangladesh Tactical Map"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6"
+    >
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col border border-white/15 bg-[#0b0e13]">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div>
             <h2 className="font-display text-lg font-semibold tracking-wide text-white">
               Bangladesh Tactical Map · 13 Sectors
             </h2>
-            <p className="text-xs text-[#8e99aa] font-mono-num">
+            <p className="text-xs text-[#9aa3b2] font-mono-num">
               10 Rivers · 5 Bridges · Bay of Bengal
               {hud ? ` · Zone Phase ${hud.zonePhase} (${hud.zoneShrinking ? 'Closing' : `${Math.ceil(hud.zoneTimer)}s`})` : ''}
             </p>
@@ -57,7 +65,7 @@ export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose }) => {
             type="button"
             onClick={onClose}
             aria-label="Close tactical map"
-            className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>

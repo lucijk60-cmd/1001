@@ -25,13 +25,23 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [health, setHealth] = useState<ServerHealthInfo | null>(null);
   const [entries, setEntries] = useState<LeaderboardEntryDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshData = async () => {
     setLoading(true);
-    const [h, lb] = await Promise.all([fetchServerHealth(), fetchLeaderboard()]);
-    setHealth(h);
-    setEntries(lb);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const [h, lb] = await Promise.all([fetchServerHealth(), fetchLeaderboard()]);
+      if (!h) {
+        setLoadError('Unable to reach server status endpoint. Check connection and retry.');
+      }
+      setHealth(h);
+      setEntries(lb);
+    } catch {
+      setLoadError('Unable to load server status and leaderboard.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -55,7 +65,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       : 'border-amber-400/35 bg-[#171209] text-amber-300';
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Node.js Multiplayer Server and Leaderboard"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6"
+    >
       <div className="flex max-h-[88vh] w-full max-w-2xl flex-col border border-white/15 bg-[#0b0e13]">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -69,7 +87,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               type="button"
               onClick={() => void refreshData()}
               aria-label="Refresh server status"
-              className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+              className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -77,7 +95,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close multiplayer panel"
-              className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+              className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -96,21 +114,33 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 </div>
               </div>
               {health && (
-                <div className="flex items-center gap-3 font-mono-num text-[11px] text-[#e2e8f0]">
-                  <span className="flex items-center gap-1 border border-white/15 bg-black/30 px-2 py-1">
-                    <Users className="h-3.5 w-3.5 text-emerald-300" />
-                    {health.onlinePlayers} Online
+                <div className="flex items-center gap-2 font-mono-num text-xs text-[#e2e8f0]">
+                  <span className="flex items-center gap-1.5 text-emerald-300">
+                    <Users className="h-3.5 w-3.5" />
+                    {health.onlinePlayers} online
                   </span>
-                  <span className="border border-white/15 bg-black/30 px-2 py-1">
-                    {health.roomCount} Rooms
-                  </span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span>{health.roomCount} rooms</span>
                 </div>
               )}
             </div>
 
+            {loadError && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border border-red-400/40 bg-[#2a0f12] px-3 py-2 text-xs text-red-200">
+                <span>{loadError}</span>
+                <button
+                  type="button"
+                  onClick={() => void refreshData()}
+                  className="font-semibold underline hover:text-white"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {health && (
               <div className="mt-2 font-mono-num text-[11px] text-[#cbd5e1]">
-                Runtime: {health.runtime} &nbsp;|&nbsp; Uptime: {health.uptimeSeconds}s
+                Runtime: {health.runtime} &nbsp;·&nbsp; Uptime: {health.uptimeSeconds}s
               </div>
             )}
             {serverUrl && (

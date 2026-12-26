@@ -88,6 +88,19 @@
   padding-right: max(0.65rem, env(safe-area-inset-right));
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #47c1d6;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

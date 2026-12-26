@@ -412,6 +412,7 @@ export const CURSED_REGIONS: CursedRegionDef[] = [
 
 export const DEFAULT_SETTINGS: GameSettings = {
   graphicsQuality: 'medium',
+  fpsCap: 60,
   cameraSensitivity: 1.0,
   adsSensitivity: 0.65,
   cameraMode: 'third-person',

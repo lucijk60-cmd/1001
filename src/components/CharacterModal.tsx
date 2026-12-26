@@ -53,7 +53,15 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   const daysSinceActive = Math.floor((Date.now() - save.lastPlayedAt) / (24 * 60 * 60 * 1000));
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Character and Ghost Core Upgrades"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-6"
+    >
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-white/15 bg-[#0b0e13]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
@@ -61,7 +69,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             <h2 className="font-display text-lg font-semibold tracking-wide text-[#eceef2]">
               Character & Ghost Core Upgrades
             </h2>
-            <p className="mt-0.5 text-xs text-[#8e99aa] font-mono-num">
+            <p className="mt-0.5 text-xs text-[#9aa3b2] font-mono-num">
               {evolution.label} · {save.ghostCores} Ghost Cores · {save.diamondWallet} Diamonds
             </p>
           </div>
@@ -69,7 +77,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close character panel"
-            className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -125,8 +133,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                             {ch.role}
                           </div>
                         </div>
-                        <span className="font-mono-num text-[10px] text-[#9aa3b2]">
-                          {selected ? 'EQUIPPED' : unlocked ? 'UNLOCKED' : `${ch.unlockCostCores} CORES`}
+                        <span className="font-mono-num text-[11px] text-[#9aa3b2]">
+                          {selected ? 'Equipped' : unlocked ? 'Unlocked' : `${ch.unlockCostCores} Cores`}
                         </span>
                       </div>
                       <p className="mt-2 text-xs leading-relaxed text-[#9aa3b2]">{ch.backstory}</p>

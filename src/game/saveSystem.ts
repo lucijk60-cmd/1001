@@ -152,9 +152,17 @@ function sanitizeSave(raw: unknown): SaveData {
     graphicsQuality:
       obj.settings?.graphicsQuality === 'low' ||
       obj.settings?.graphicsQuality === 'medium' ||
-      obj.settings?.graphicsQuality === 'high'
+      obj.settings?.graphicsQuality === 'high' ||
+      obj.settings?.graphicsQuality === 'ultra'
         ? obj.settings.graphicsQuality
         : DEFAULT_SETTINGS.graphicsQuality,
+    fpsCap:
+      obj.settings?.fpsCap === 30 ||
+      obj.settings?.fpsCap === 45 ||
+      obj.settings?.fpsCap === 60 ||
+      obj.settings?.fpsCap === 0
+        ? obj.settings.fpsCap
+        : DEFAULT_SETTINGS.fpsCap,
     cameraSensitivity: sanitizeNumber(
       obj.settings?.cameraSensitivity,
       DEFAULT_SETTINGS.cameraSensitivity,

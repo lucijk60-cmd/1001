@@ -7,7 +7,7 @@ import {
   Map as MapIcon,
   Pause,
   ShieldAlert,
-  Sparkles,
+  Target,
 } from 'lucide-react';
 import type { LiveHudSnapshot } from '../game/types';
 
@@ -257,7 +257,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Compact Objective + Quick Utility Row (Hidden on touch to leave joystick room) */}
         <div className="flex flex-col items-center gap-1.5">
           <div className="bg-[#090c10]/82 border border-white/10 px-3 py-1 text-center text-[10px] sm:text-[11px] text-[#cbd5e1] flex items-center gap-1.5 sm:gap-2">
-            <Sparkles className="h-3 w-3 text-[#47c1d6] shrink-0" />
+            <Target className="h-3 w-3 text-[#47c1d6] shrink-0" />
             <span>{hud.objectiveText}</span>
           </div>
 
