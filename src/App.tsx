@@ -1053,6 +1053,7 @@ export default function App() {
           playerName={save.playerName || selectedCharDef.name}
           rank={rankDef.rank}
           rankName={rankDef.name}
+          xp={save.xp}
           diamondWallet={save.diamondWallet}
           ghostCores={save.ghostCores}
           selectedMode={save.selectedMode}
@@ -1090,6 +1091,7 @@ export default function App() {
             setRoomError(null);
             setVoiceError(null);
           }}
+          onRotateLobby={(dx) => brEngineRef.current?.rotateLobbyCharacter(dx)}
         />
       )}
 

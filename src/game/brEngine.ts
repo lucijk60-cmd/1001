@@ -300,6 +300,7 @@ export class BattleRoyaleEngine {
   private lobbyProjTimer = 0;
   private lobbyProjVec = new THREE.Vector3();
   private lobbyOrbit = 0.0;
+  private lobbyHeroYaw = 0.0;
   private lobbyAutoSpin = true;
   private lobbyDragPtr: number | null = null;
   private lightningBoost = 0;
@@ -329,9 +330,12 @@ export class BattleRoyaleEngine {
   private px = 0;
   private py = 0;
   private pz = 34;
+  private pvx = 0;
   private pvy = 0;
+  private pvz = 0;
   private grounded = true;
   private pyaw = 0;
+  private prevPyaw = 0;
   private camYaw = 0;
   private camPitch = 0.14;
   private health = 100;
@@ -807,6 +811,11 @@ export class BattleRoyaleEngine {
     this.applyPlayerCharacterVisuals(this.saveSnapshot);
   }
 
+  public rotateLobbyCharacter(deltaX: number): void {
+    this.lobbyAutoSpin = false;
+    this.lobbyHeroYaw += deltaX * 0.011;
+  }
+
   public syncSave(save: SaveData): void {
     this.saveSnapshot = save;
     this.settings = { ...save.settings };
@@ -949,10 +958,13 @@ export class BattleRoyaleEngine {
     this.px = primarySpawn.x;
     this.pz = primarySpawn.z;
     this.py = getWalkableHeightAt(this.px, this.pz);
+    this.pvx = 0;
     this.pvy = 0;
+    this.pvz = 0;
     this.grounded = true;
     this.swimming = false;
     this.pyaw = 0;
+    this.prevPyaw = 0;
     this.camYaw = 0;
     this.camPitch = 0.14;
     this.health = this.maxHealth;
@@ -2100,18 +2112,23 @@ export class BattleRoyaleEngine {
   }
 
   private updateLobbyCamera(dt: number, elapsed: number): void {
-    if (this.lobbyAutoSpin) this.lobbyOrbit += dt * (this.squadLobbyRigs.size > 0 ? 0.08 : 0.14);
+    const hasRemoteSquad = this.squadLobbyRigs.size > 0;
+    this.lobby.setSoloCenterMode(!hasRemoteSquad);
 
-    // Determine local player's assigned slot (0 when solo or host)
+    if (this.lobbyAutoSpin) this.lobbyOrbit += dt * (hasRemoteSquad ? 0.07 : 0.11);
+
+    // Determine local player's assigned slot (dead center when solo; assigned V-slot in squad)
     const localMember = this.squadLobbyLocalId
       ? this.squadLobbyMembers.find((m) => m.playerId === this.squadLobbyLocalId)
       : undefined;
     const localSlotIdx = localMember ? Math.max(0, Math.min(3, localMember.slotIndex)) : 0;
-    const localSlotPos = this.lobby.squadSlots[localSlotIdx] ?? this.lobby.daisCenter;
+    const localSlotPos = hasRemoteSquad
+      ? this.lobby.squadSlots[localSlotIdx] ?? this.lobby.daisCenter
+      : this.lobby.soloCenterSlot;
 
     this.playerRig.root.visible = true;
     this.playerRig.root.position.copy(localSlotPos);
-    this.playerRig.root.rotation.y = Math.sin(elapsed * 0.42) * 0.14;
+    this.playerRig.root.rotation.y = this.lobbyHeroYaw + Math.sin(elapsed * 0.42) * 0.05;
     updateHumanoidAnimation(this.playerRig, {
       dt,
       elapsed,
@@ -2125,6 +2142,7 @@ export class BattleRoyaleEngine {
       healing: false,
       dead: false,
       pitch: 0,
+      lobbyIdle: true,
     });
 
     // Position and animate every real connected remote squad member on their podium slot
@@ -2133,7 +2151,7 @@ export class BattleRoyaleEngine {
       const slotPos = this.lobby.squadSlots[Math.max(0, Math.min(3, entry.slotIndex))] ?? this.lobby.daisCenter;
       entry.rig.root.visible = true;
       entry.rig.root.position.copy(slotPos);
-      entry.rig.root.rotation.y = (entry.slotIndex === 2 ? -0.22 : 0.2) + Math.sin(elapsed * 0.36 + phase) * 0.08;
+      entry.rig.root.rotation.y = (entry.slotIndex >= 2 ? -0.18 : 0.18) + Math.sin(elapsed * 0.34 + phase) * 0.05;
       updateHumanoidAnimation(entry.rig, {
         dt,
         elapsed: elapsed + phase,
@@ -2147,28 +2165,39 @@ export class BattleRoyaleEngine {
         healing: false,
         dead: false,
         pitch: 0,
+        lobbyIdle: true,
       });
       phase += 1.4;
     }
 
-    // Smooth, subtle cinematic sway showing all 4 side-by-side full-body positions head-to-feet
+    // Free Fire hero framing: huge centered survivor solo (~62% viewport height), tight V-formation in squad
     const aspect = this.camera.aspect || 16 / 9;
-    const widthBoost = aspect < 1.35 ? (1.35 - aspect) * 4.2 : 0;
-    const dist = 7.45 + widthBoost;
-    const camAngle = Math.sin(this.lobbyOrbit) * 0.12;
+    const widthBoost = aspect < 1.4 ? (1.4 - aspect) * 3.1 : 0;
+    const dist = (hasRemoteSquad ? 6.05 : 4.65) + widthBoost;
+    const camHeight = hasRemoteSquad ? 1.44 : 1.3;
+    const lookY = hasRemoteSquad ? 0.96 : 0.98;
+    const camAngle = Math.sin(this.lobbyOrbit) * (hasRemoteSquad ? 0.08 : 0.06);
     this.camera.position.set(
       Math.sin(camAngle) * dist,
-      this.lobby.daisCenter.y + 1.58,
-      Math.cos(camAngle) * dist + 0.35
+      this.lobby.daisCenter.y + camHeight,
+      Math.cos(camAngle) * dist + 0.25
     );
-    this.camera.lookAt(0, this.lobby.daisCenter.y + 0.96, 0.12);
+    this.camera.lookAt(0, this.lobby.daisCenter.y + lookY, 0.24);
 
-    // Emit 3D-to-2D projected positions (~20 Hz) so usernames & + INVITE float cleanly over each slot
+    // Emit 3D-to-2D projected positions (~20 Hz) so usernames & + INVITE buttons anchor cleanly in 3D space
     this.lobbyProjTimer += dt;
     if (this.callbacks.onLobbySlotsProjected && this.lobbyProjTimer >= 0.05) {
       this.lobbyProjTimer = 0;
-      const projected = this.lobby.squadSlots.map((slotPos, slotIndex) => {
-        this.lobbyProjVec.set(slotPos.x, slotPos.y + 2.02, slotPos.z);
+      const anchorPositions = hasRemoteSquad
+        ? this.lobby.squadSlots
+        : [
+            this.lobby.soloCenterSlot,
+            this.lobby.soloFlankSlots[0],
+            this.lobby.soloFlankSlots[1],
+            this.lobby.soloFlankSlots[2],
+          ];
+      const projected = anchorPositions.map((slotPos, slotIndex) => {
+        this.lobbyProjVec.set(slotPos.x, slotPos.y + 2.04, slotPos.z);
         this.lobbyProjVec.project(this.camera);
         const headX = (this.lobbyProjVec.x * 0.5 + 0.5) * 100;
         const headY = (-this.lobbyProjVec.y * 0.5 + 0.5) * 100;
@@ -2264,9 +2293,18 @@ export class BattleRoyaleEngine {
 
     const sinY = Math.sin(this.camYaw);
     const cosY = Math.cos(this.camYaw);
-    const vx = (-sinY * fwd + cosY * right) * spd;
-    const vz = (-cosY * fwd - sinY * right) * spd;
-    const res = this.resolveCircle(this.px + vx * dt, this.pz + vz * dt, 0.44);
+    const targetVx = (-sinY * fwd + cosY * right) * spd * (this.swimming ? 0.6 : 1.0);
+    const targetVz = (-cosY * fwd - sinY * right) * spd * (this.swimming ? 0.6 : 1.0);
+
+    // Realistic human inertia: crisp push-off acceleration, grounded friction deceleration, soft air control
+    const accelLambda = this.swimming ? 4.2 : !this.grounded ? 3.8 : moving ? 12.5 : 11.0;
+    this.pvx = THREE.MathUtils.damp(this.pvx, targetVx, accelLambda, dt);
+    this.pvz = THREE.MathUtils.damp(this.pvz, targetVz, accelLambda, dt);
+    const actualSpeed = Math.hypot(this.pvx, this.pvz);
+
+    const res = this.resolveCircle(this.px + this.pvx * dt, this.pz + this.pvz * dt, 0.44);
+    if (Math.abs(res.x - (this.px + this.pvx * dt)) > 0.002) this.pvx *= 0.45;
+    if (Math.abs(res.z - (this.pz + this.pvz * dt)) > 0.002) this.pvz *= 0.45;
     this.px = res.x;
     this.pz = res.z;
 
@@ -2287,9 +2325,10 @@ export class BattleRoyaleEngine {
       this.py += this.pvy * dt;
       if (this.py <= groundY) {
         this.py = groundY;
+        const impact = Math.min(1, Math.abs(this.pvy) / 9.0);
         this.pvy = 0;
         this.grounded = true;
-        this.playerRig.animState.landSquash = 0.9;
+        this.playerRig.animState.landSquash = Math.max(0.45, impact * 0.95);
       }
     } else {
       this.py = groundY;
@@ -2298,15 +2337,31 @@ export class BattleRoyaleEngine {
     // Smooth cover detection near barricades
     this.inCover = this.world.coverSpots.some((s) => Math.hypot(this.px - s.x, this.pz - s.z) < 2.2) && this.crouching;
 
-    this.pyaw = this.camYaw;
+    // Natural human body orientation: face movement direction smoothly when running free;
+    // lock upper-body facing to aim line when aiming, firing, or crouching.
+    let targetBodyYaw = this.camYaw;
+    if (!this.aiming && !this.firingHeld && !this.crouching && actualSpeed > 0.65 && fwd >= -0.15) {
+      targetBodyYaw = Math.atan2(-this.pvx, -this.pvz);
+    }
+    const deltaYaw = Math.atan2(Math.sin(targetBodyYaw - this.pyaw), Math.cos(targetBodyYaw - this.pyaw));
+    this.prevPyaw = this.pyaw;
+    this.pyaw += deltaYaw * Math.min(1, dt * (this.aiming || this.firingHeld ? 16 : 9.5));
+    const turnRate = Math.atan2(Math.sin(this.pyaw - this.prevPyaw), Math.cos(this.pyaw - this.prevPyaw)) / Math.max(dt, 0.001);
+
+    // Project actual velocity into character's local frame for authentic strafe/backpedal legs
+    const bSin = Math.sin(this.pyaw);
+    const bCos = Math.cos(this.pyaw);
+    const localFwd = actualSpeed > 0.15 ? (-bSin * this.pvx - bCos * this.pvz) / Math.max(spd, 0.01) : 0;
+    const localRight = actualSpeed > 0.15 ? (bCos * this.pvx - bSin * this.pvz) / Math.max(spd, 0.01) : 0;
+
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.pyaw;
     this.playerRig.root.visible = this.settings.cameraMode === 'third-person';
     updateHumanoidAnimation(this.playerRig, {
       dt,
       elapsed,
-      speed: moving ? spd * (this.swimming ? 0.55 : 1.0) : 0,
-      sprinting: this.sprinting && !this.swimming,
+      speed: actualSpeed,
+      sprinting: this.sprinting && !this.swimming && actualSpeed > 2.2,
       crouching: this.crouching && !this.swimming,
       grounded: this.grounded,
       aiming: this.aiming,
@@ -2315,6 +2370,10 @@ export class BattleRoyaleEngine {
       healing: this.healingAnimTimer > 0,
       dead: this.health <= 0,
       pitch: this.camPitch,
+      moveForward: localFwd,
+      moveRight: localRight,
+      turnRate,
+      lobbyIdle: false,
     });
 
     // Muzzle world position
@@ -2323,13 +2382,17 @@ export class BattleRoyaleEngine {
     this.muzzleFlashMesh.position.set(this.px + fwdX * 0.9, this.py + 1.35, this.pz + fwdZ * 0.9);
     this.muzzleLight.position.copy(this.muzzleFlashMesh.position);
 
-    // --- THIRD-PERSON / FIRST-PERSON SHOOTER CAMERA (terrain-safe!) ---
-    const targetFov = this.aiming ? 44 : this.sprinting ? 70 : 62;
+    // --- THIRD-PERSON / FIRST-PERSON SHOOTER CAMERA (terrain-safe + subtle footfall micro-bob) ---
+    const targetFov = this.aiming ? 44 : this.sprinting && actualSpeed > 3.5 ? 70 : 62;
     if (Math.abs(this.camera.fov - targetFov) > 0.15) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
       this.camera.updateProjectionMatrix();
     }
-    const eyeY = this.py + (this.crouching ? 1.15 : 1.62);
+    const camBob =
+      this.grounded && !this.swimming && !this.aiming && actualSpeed > 0.5
+        ? Math.cos(this.playerRig.animState.phase * 2) * (this.sprinting ? 0.032 : 0.016) * Math.min(1, actualSpeed / 5.2)
+        : 0;
+    const eyeY = this.py + (this.crouching ? 1.15 : 1.62) + camBob;
     const lx = -Math.sin(this.camYaw) * Math.cos(this.camPitch);
     const ly = -Math.sin(this.camPitch);
     const lz = -Math.cos(this.camYaw) * Math.cos(this.camPitch);

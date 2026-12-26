@@ -7,7 +7,10 @@ export interface BangladeshLobbyRig {
   group: THREE.Group;
   daisCenter: THREE.Vector3;
   squadSlots: THREE.Vector3[];
+  soloCenterSlot: THREE.Vector3;
+  soloFlankSlots: THREE.Vector3[];
   setSlotStates: (states: LobbySlotStatus[]) => void;
+  setSoloCenterMode: (solo: boolean) => void;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -214,68 +217,76 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     group.add(curb);
   }
 
-  // === 2. WIDE SYMMETRIC 4-SLOT FREE FIRE-STYLE SQUAD PODIUM ===
-  // All 4 positions stand side-by-side facing the camera directly in the CENTER of the screen,
-  // visible cleanly from head to feet with zero overlap or cut-offs.
+  // === 2. SYMMETRIC 4-SLOT FREE FIRE-STYLE HERO V-FORMATION PODIUM ===
+  // Tight side-by-side V-arc so all 4 full-body characters fill the screen head-to-feet.
   const squadSlots: THREE.Vector3[] = [
-    new THREE.Vector3(-2.34, daisTopY, 0.08),
-    new THREE.Vector3(-0.78, daisTopY, 0.34),
-    new THREE.Vector3(0.78, daisTopY, 0.34),
-    new THREE.Vector3(2.34, daisTopY, 0.08),
+    new THREE.Vector3(-1.95, daisTopY, 0.06),
+    new THREE.Vector3(-0.65, daisTopY, 0.44),
+    new THREE.Vector3(0.65, daisTopY, 0.44),
+    new THREE.Vector3(1.95, daisTopY, 0.06),
   ];
 
-  // Wide curved dark stone/concrete showcase platform centered at (0, 0, 0.1)
-  const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(4.4, 4.78, daisTopY, 44)), darkConcreteMat);
-  daisBase.scale.set(1.16, 1, 0.62);
-  daisBase.position.set(0, daisTopY * 0.5, 0.08);
+  // Dead-center showcase slot when solo + flanking invite spots (Free Fire hero framing)
+  const soloCenterSlot = new THREE.Vector3(0, daisTopY, 0.52);
+  const soloFlankSlots: THREE.Vector3[] = [
+    new THREE.Vector3(-1.48, daisTopY, 0.08),
+    new THREE.Vector3(1.48, daisTopY, 0.08),
+    new THREE.Vector3(2.46, daisTopY, -0.26),
+  ];
+
+  // Wide curved dark stone showcase platform centered at (0, 0, 0.14)
+  const daisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(3.8, 4.18, daisTopY, 48)), darkConcreteMat);
+  daisBase.scale.set(1.12, 1, 0.6);
+  daisBase.position.set(0, daisTopY * 0.5, 0.16);
   daisBase.receiveShadow = true;
   daisBase.castShadow = true;
   group.add(daisBase);
 
-  const daisTop = new THREE.Mesh(track(new THREE.CylinderGeometry(4.18, 4.24, 0.04, 44)), concreteMat);
-  daisTop.scale.set(1.16, 1, 0.62);
-  daisTop.position.set(0, daisTopY - 0.01, 0.08);
+  const daisTop = new THREE.Mesh(track(new THREE.CylinderGeometry(3.62, 3.68, 0.04, 48)), concreteMat);
+  daisTop.scale.set(1.12, 1, 0.6);
+  daisTop.position.set(0, daisTopY - 0.01, 0.16);
   daisTop.receiveShadow = true;
   group.add(daisTop);
 
-  // Subtle gold/muted-amber outer stage trim
+  // Crisp Free Fire-inspired gold outer stage rim
   const daisRing = new THREE.Mesh(
-    track(new THREE.RingGeometry(4.06, 4.16, 48)),
-    track(new THREE.MeshBasicMaterial({ color: 0xd4a437, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }))
+    track(new THREE.RingGeometry(3.48, 3.59, 64)),
+    track(new THREE.MeshBasicMaterial({ color: 0xf5b841, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }))
   );
   daisRing.rotation.x = -Math.PI / 2;
-  daisRing.scale.set(1.16, 0.62, 1);
-  daisRing.position.set(0, daisTopY + 0.014, 0.08);
+  daisRing.scale.set(1.12, 0.6, 1);
+  daisRing.position.set(0, daisTopY + 0.015, 0.16);
   group.add(daisRing);
 
-  // Subtle front red tactical warning accent strip on stage edge
+  // Front crimson tactical warning arc on stage lip
   const accentArc = new THREE.Mesh(
-    track(new THREE.RingGeometry(3.86, 3.92, 32, 1, Math.PI * 0.15, Math.PI * 0.7)),
-    track(new THREE.MeshBasicMaterial({ color: 0xc23030, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }))
+    track(new THREE.RingGeometry(3.26, 3.34, 40, 1, Math.PI * 0.16, Math.PI * 0.68)),
+    track(new THREE.MeshBasicMaterial({ color: 0xd93838, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }))
   );
   accentArc.rotation.x = -Math.PI / 2;
-  accentArc.scale.set(1.16, 0.62, 1);
-  accentArc.position.set(0, daisTopY + 0.015, 0.08);
+  accentArc.scale.set(1.12, 0.6, 1);
+  accentArc.position.set(0, daisTopY + 0.016, 0.16);
   group.add(accentArc);
 
   // Individual tactical standing rings for each of the 4 real squad slots
   const slotRingMats: THREE.MeshBasicMaterial[] = [];
   const slotInnerMats: THREE.MeshBasicMaterial[] = [];
+  const slotRingMeshes: Array<{ outer: THREE.Mesh; inner: THREE.Mesh }> = [];
   squadSlots.forEach((slotPos, idx) => {
     const outerMat = track(
       new THREE.MeshBasicMaterial({
-        color: idx === 0 ? 0xf59e0b : 0x64748b,
+        color: idx === 0 ? 0xf5b841 : 0x64748b,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: idx === 0 ? 0.82 : 0.36,
+        opacity: idx === 0 ? 0.88 : 0.34,
       })
     );
     const innerMat = track(
       new THREE.MeshBasicMaterial({
-        color: idx === 0 ? 0xf59e0b : 0x334155,
+        color: idx === 0 ? 0xf5b841 : 0x334155,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: idx === 0 ? 0.14 : 0.05,
+        opacity: idx === 0 ? 0.16 : 0.04,
       })
     );
     const outer = new THREE.Mesh(track(new THREE.RingGeometry(0.62, 0.72, 32)), outerMat);
@@ -287,41 +298,57 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     group.add(outer, inner);
     slotRingMats.push(outerMat);
     slotInnerMats.push(innerMat);
+    slotRingMeshes.push({ outer, inner });
   });
+
+  const setSoloCenterMode = (solo: boolean) => {
+    const layout = solo
+      ? [soloCenterSlot, soloFlankSlots[0], soloFlankSlots[1], soloFlankSlots[2]]
+      : squadSlots;
+    slotRingMeshes.forEach((pair, i) => {
+      const p = layout[i];
+      pair.outer.position.set(p.x, daisTopY + 0.018, p.z);
+      pair.inner.position.set(p.x, daisTopY + 0.016, p.z);
+      const scale = solo && i === 0 ? 1.18 : solo && i > 0 ? 0.78 : 1.0;
+      pair.outer.scale.set(scale, scale, 1);
+      pair.inner.scale.set(scale, scale, 1);
+    });
+  };
+  setSoloCenterMode(true);
 
   const setSlotStates = (states: LobbySlotStatus[]) => {
     slotRingMats.forEach((mat, i) => {
       const st = states[i] ?? 'empty';
       const inner = slotInnerMats[i];
       if (st === 'local') {
-        mat.color.setHex(0xf59e0b);
-        mat.opacity = 0.88;
-        inner.color.setHex(0xf59e0b);
-        inner.opacity = 0.16;
+        mat.color.setHex(0xf5b841);
+        mat.opacity = 0.92;
+        inner.color.setHex(0xf5b841);
+        inner.opacity = 0.17;
       } else if (st === 'ready') {
         mat.color.setHex(0x10b981);
-        mat.opacity = 0.86;
+        mat.opacity = 0.88;
         inner.color.setHex(0x10b981);
         inner.opacity = 0.16;
       } else if (st === 'occupied') {
-        mat.color.setHex(0xeab308);
-        mat.opacity = 0.72;
-        inner.color.setHex(0xeab308);
+        mat.color.setHex(0xf5b841);
+        mat.opacity = 0.74;
+        inner.color.setHex(0xf5b841);
         inner.opacity = 0.11;
       } else {
-        mat.color.setHex(0x64748b);
-        mat.opacity = 0.28;
+        mat.color.setHex(0x94a3b8);
+        mat.opacity = 0.24;
         inner.color.setHex(0x334155);
-        inner.opacity = 0.04;
+        inner.opacity = 0.03;
       }
     });
   };
 
-  // Subtle perimeter puck lights on stage edge
+  // Subtle perimeter puck lights seated cleanly on the resized stage edge
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
     const lamp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.075, 0.095, 0.055, 8)), yellowPaint);
-    lamp.position.set(Math.cos(a) * 4.78, daisTopY + 0.02, 0.08 + Math.sin(a) * 2.58);
+    lamp.position.set(Math.cos(a) * 3.96, daisTopY + 0.02, 0.16 + Math.sin(a) * 2.12);
     group.add(lamp);
   }
 
@@ -881,5 +908,15 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     disposables.forEach((d) => d.dispose());
   };
 
-  return { group, daisCenter, squadSlots, setSlotStates, update, dispose };
+  return {
+    group,
+    daisCenter,
+    squadSlots,
+    soloCenterSlot,
+    soloFlankSlots,
+    setSlotStates,
+    setSoloCenterMode,
+    update,
+    dispose,
+  };
 }
