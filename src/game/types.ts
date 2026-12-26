@@ -8,6 +8,7 @@ export type ModalPanel =
   | 'inventory'
   | 'upgrades'
   | 'map'
+  | 'feni_osm'
   | 'settings'
   | 'hud_editor'
   | 'credits'

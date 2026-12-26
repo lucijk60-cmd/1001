@@ -7,6 +7,7 @@ import { BrMapModal } from './components/BrMapModal';
 import { CharacterModal } from './components/CharacterModal';
 import { CreditsModal } from './components/CreditsModal';
 import { CustomHudEditor } from './components/CustomHudEditor';
+import { FeniOsmModal } from './components/FeniOsmModal';
 import {
   FreeFireLobbyOverlay,
   type ProjectedLobbySlot,
@@ -1350,8 +1351,14 @@ export default function App() {
       )}
 
       {modal === 'map' && engineKind === 'br' && (
-        <BrMapModal hud={brHud} onClose={handleCloseModal} />
+        <BrMapModal
+          hud={brHud}
+          onClose={handleCloseModal}
+          onOpenFeniOsm={() => handleOpenModal('feni_osm')}
+        />
       )}
+
+      {modal === 'feni_osm' && <FeniOsmModal onClose={handleCloseModal} />}
 
       {modal === 'map' && engineKind === 'hospital' && (
         <MapModal

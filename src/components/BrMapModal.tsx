@@ -11,9 +11,10 @@ import type { BrHudSnapshot } from '../game/types';
 interface BrMapModalProps {
   hud: BrHudSnapshot | null;
   onClose: () => void;
+  onOpenFeniOsm?: () => void;
 }
 
-export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose }) => {
+export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose, onOpenFeniOsm }) => {
   const width = 460;
   const height = 520;
   // Map world bounds X ∈ [-190, +190], Z ∈ [-215, +215] to preserve Bangladesh proportions
@@ -61,14 +62,25 @@ export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose }) => {
               {hud ? ` · Zone Phase ${hud.zonePhase} (${hud.zoneShrinking ? 'Closing' : `${Math.ceil(hud.zoneTimer)}s`})` : ''}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close tactical map"
-            className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenFeniOsm && (
+              <button
+                type="button"
+                onClick={onOpenFeniOsm}
+                className="h-10 border border-[#d4a437]/50 bg-[#1a150b] px-3 text-xs font-semibold text-[#f3cf70] hover:border-[#f0c75e]"
+              >
+                Feni 5km OSM
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close tactical map"
+              className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="horror-scroll flex flex-col items-center gap-4 p-4 sm:flex-row sm:items-start sm:p-5">
