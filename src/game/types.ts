@@ -100,7 +100,7 @@ export interface CharacterDef {
   unlockCostCores: number;
 }
 
-export type OutfitJacketStyle = 'tactical_coat' | 'ranger_vest' | 'urban_hoodie';
+export type OutfitJacketStyle = 'casual_tee' | 'tactical_coat' | 'ranger_vest' | 'urban_hoodie';
 export type OutfitHeadgearStyle = 'none' | 'combat_helmet' | 'boonie_hat' | 'gas_mask' | 'bandana_mask';
 export type OutfitBackpackStyle = 'none' | 'field_pack' | 'assault_rig' | 'medic_bag';
 

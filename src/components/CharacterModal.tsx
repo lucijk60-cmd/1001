@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, X } from 'lucide-react';
+import { Download, Shield, X } from 'lucide-react';
 import {
   ENEMY_CODEX,
   getEvolutionTier,
@@ -9,6 +9,7 @@ import {
   UPGRADE_DEFS,
 } from '../game/constants';
 import { CHARACTER_LIST } from '../game/characters';
+import { downloadStaticHeroGLB } from '../game/heroGlbPipeline';
 import { getNextRank, getRankForXp } from '../game/saveSystem';
 import type {
   CharacterId,
@@ -20,7 +21,7 @@ import type {
   UpgradeKey,
 } from '../game/types';
 
-const DYE_SWATCHES = ['#2d3b46', '#1f5e3b', '#59342d', '#3e473a', '#4b3b2c', '#22262b'];
+const DYE_SWATCHES = ['#b39f8d', '#2d3b46', '#1f5e3b', '#59342d', '#3e473a', '#4b3b2c', '#22262b'];
 
 interface CharacterModalProps {
   save: SaveData;
@@ -187,7 +188,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               {/* Outfit & Gear Customization */}
               {onUpdateOutfit && (
                 <div className="md:col-span-2 border border-white/15 bg-[#0e1218] p-4 space-y-4">
-                  <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="font-display text-sm font-semibold text-white">
                         Customize Outfit & Tactical Gear
@@ -196,13 +197,22 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                         Updates your live 3D survivor on the Padma Riverside dais immediately.
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => downloadStaticHeroGLB()}
+                      className="flex items-center gap-1.5 border border-white/20 bg-[#141a23] px-3 py-1.5 text-[11px] font-medium text-[#dbe4ee] hover:border-white/45 hover:text-white"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download Hero GLB (641 KB)
+                    </button>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
                     <div>
-                      <div className="mb-1.5 text-[11px] text-[#9aa3b2]">Jacket</div>
+                      <div className="mb-1.5 text-[11px] text-[#9aa3b2]">Top / Shirt</div>
                       <div className="grid gap-1">
                         {([
+                          ['casual_tee', 'Beige T-Shirt (Default)'],
                           ['tactical_coat', 'Tactical Coat'],
                           ['ranger_vest', 'Ranger Vest'],
                           ['urban_hoodie', 'Urban Hoodie'],

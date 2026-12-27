@@ -7,8 +7,8 @@ export interface WaterSkyRig {
   oceanMaterial: THREE.ShaderMaterial;
   skyMesh: THREE.Mesh;
   skyMaterial: THREE.ShaderMaterial;
-  rainPoints: THREE.Points;
-  rainMaterial: THREE.PointsMaterial;
+  rainPoints: THREE.LineSegments;
+  rainMaterial: THREE.LineBasicMaterial;
   sunDir: THREE.Vector3;
   update: (elapsed: number, dt: number, playerX: number, playerZ: number, lightningBoost: number) => void;
   setMood: (mood: WeatherMood, scene: THREE.Scene, hemi: THREE.HemisphereLight, sun: THREE.DirectionalLight) => void;
@@ -150,24 +150,32 @@ export function createWaterSkySystem(isSoftwareGl: boolean): WaterSkyRig {
   });
   const skyMesh = new THREE.Mesh(skyGeo, skyMaterial);
 
-  // === 3. TROPICAL RAIN / THUNDERSTORM PARTICLES ===
-  const rainCount = isSoftwareGl ? 320 : 1200;
-  const rainPositions = new Float32Array(rainCount * 3);
+  // === 3. TROPICAL MONSOON STREAKED RAIN CURTAINS ===
+  const rainCount = isSoftwareGl ? 260 : 950;
+  const rainPositions = new Float32Array(rainCount * 6);
+  const streakLen = 1.45;
+  const windSkew = 0.24;
   for (let i = 0; i < rainCount; i++) {
-    rainPositions[i * 3] = (Math.random() - 0.5) * 90;
-    rainPositions[i * 3 + 1] = Math.random() * 32;
-    rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    const x = (Math.random() - 0.5) * 86;
+    const y = Math.random() * 34;
+    const z = (Math.random() - 0.5) * 86;
+    const base = i * 6;
+    rainPositions[base] = x;
+    rainPositions[base + 1] = y;
+    rainPositions[base + 2] = z;
+    rainPositions[base + 3] = x + windSkew;
+    rainPositions[base + 4] = y - streakLen;
+    rainPositions[base + 5] = z + windSkew * 0.4;
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-  const rainMaterial = new THREE.PointsMaterial({
-    color: 0xa6c4d8,
-    size: 0.22,
+  const rainMaterial = new THREE.LineBasicMaterial({
+    color: 0xaec9de,
     transparent: true,
     opacity: 0.0,
     depthWrite: false,
   });
-  const rainPoints = new THREE.Points(rainGeo, rainMaterial);
+  const rainPoints = new THREE.LineSegments(rainGeo, rainMaterial);
   rainPoints.frustumCulled = false;
 
   let activeRain = false;
@@ -179,7 +187,8 @@ export function createWaterSkySystem(isSoftwareGl: boolean): WaterSkyRig {
     sun: THREE.DirectionalLight
   ) => {
     activeRain = mood === 'storm';
-    rainMaterial.opacity = activeRain ? 0.55 : 0.0;
+    rainPoints.visible = activeRain;
+    rainMaterial.opacity = activeRain ? 0.34 : 0.0;
 
     if (mood === 'dusk') {
       sunDir.set(-0.78, 0.24, -0.58).normalize();
@@ -295,11 +304,16 @@ export function createWaterSkySystem(isSoftwareGl: boolean): WaterSkyRig {
     skyMesh.position.set(playerX, 0, playerZ);
     if (activeRain) {
       rainPoints.position.set(playerX, 0, playerZ);
+      rainMaterial.opacity = 0.3 + lightningBoost * 0.32;
       const pos = rainGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) - dt * 26;
-        if (y < 0) y = 32;
-        pos.setY(i, y);
+      const fall = dt * 31;
+      for (let i = 0; i < rainCount; i++) {
+        const i0 = i * 2;
+        const i1 = i0 + 1;
+        let yTop = pos.getY(i0) - fall;
+        if (yTop < 0) yTop = 34;
+        pos.setY(i0, yTop);
+        pos.setY(i1, yTop - streakLen);
       }
       pos.needsUpdate = true;
     }

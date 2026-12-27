@@ -50,7 +50,11 @@ const MAX_PLAYERS_PER_ROOM = 50;
 const MAX_SQUAD_ROOM_PLAYERS = 4;
 const MAX_LEADERBOARD_ENTRIES = 50;
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024;
+const MAX_WS_PER_IP = 12;
 const MAX_MSGS_PER_SECOND = 45;
+const MAX_RTC_SIGNALS_PER_SECOND = 15;
+const MAX_RTC_SIGNAL_BYTES = 8192;
+const MIN_FIRE_INTERVAL_MS = 70;
 
 interface PlayerState {
   playerId: string;
@@ -118,13 +122,18 @@ interface LeaderboardEntry {
 
 interface ClientSession {
   playerId: string;
+  clientIp: string;
   roomId: string | null;
   msgWindowStart: number;
   msgCount: number;
+  rtcWindowStart: number;
+  rtcCount: number;
+  lastFireMs: number;
 }
 
 const rooms = new Map<string, RoomState>();
 const roomsByCode = new Map<string, string>();
+const wsCountByIp = new Map<string, number>();
 const settledMatchIds = new Set<string>();
 const settledExtractionRunIds = new Set<string>();
 const MAX_SETTLED_IDS = 500;
@@ -142,18 +151,27 @@ function recordSettledMatch(matchId: string): void {
   }
 }
 
-function isAllowedOrigin(req: express.Request): boolean {
-  const origin = req.headers.origin;
+function isAllowedOriginFromHeaders(headers: http.IncomingHttpHeaders): boolean {
+  const origin = headers.origin;
   if (!origin) return true; // Non-browser / same-origin CLI or health probe
-  const fwdHost = req.headers['x-forwarded-host'];
-  const expectedHost = (Array.isArray(fwdHost) ? fwdHost[0] : fwdHost || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  const fwdHost = headers['x-forwarded-host'];
+  const expectedHost = (Array.isArray(fwdHost) ? fwdHost[0] : fwdHost || headers.host || '').split(',')[0].trim().toLowerCase();
   if (!expectedHost) return true;
   try {
     const parsed = new URL(origin);
-    return parsed.host.toLowerCase() === expectedHost;
+    if (parsed.host.toLowerCase() === expectedHost) return true;
+    if (process.env.APP_URL) {
+      const appHost = new URL(process.env.APP_URL).host.toLowerCase();
+      if (parsed.host.toLowerCase() === appHost) return true;
+    }
+    return false;
   } catch {
     return false;
   }
+}
+
+function isAllowedOrigin(req: express.Request): boolean {
+  return isAllowedOriginFromHeaders(req.headers);
 }
 
 function checkLeaderboardRateLimit(ip: string): boolean {
@@ -539,7 +557,20 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '32kb' }));
 
-// Security headers for iframe-compatible Express serving
+// Clean JSON error response for malformed request bodies (prevents HTML stack traces)
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Invalid JSON payload' });
+    return;
+  }
+  if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+    res.status(413).json({ error: 'Payload too large' });
+    return;
+  }
+  next(err);
+});
+
+// Security headers for iframe-compatible Express serving (no X-Frame-Options)
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -580,7 +611,7 @@ app.post('/api/leaderboard', (req, res) => {
   }
 
   const body = req.body as Record<string, unknown> | undefined;
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     res.status(400).json({ error: 'Invalid payload' });
     return;
   }
@@ -637,7 +668,7 @@ app.post('/api/extraction/settle', (req, res) => {
   }
 
   const body = req.body as Record<string, unknown> | undefined;
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     res.status(400).json({ error: 'Invalid payload' });
     return;
   }
@@ -693,14 +724,43 @@ async function startServer() {
     server: httpServer,
     path: '/ws',
     maxPayload: MAX_WS_PAYLOAD_BYTES,
+    verifyClient: ({ req }, done) => {
+      if (!isAllowedOriginFromHeaders(req.headers)) {
+        done(false, 403, 'Origin not allowed');
+        return;
+      }
+      const fwd = req.headers['x-forwarded-for'];
+      const ip = (Array.isArray(fwd) ? fwd[0] : fwd || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+      if ((wsCountByIp.get(ip) ?? 0) >= MAX_WS_PER_IP) {
+        done(false, 429, 'Too many connections');
+        return;
+      }
+      done(true);
+    },
   });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    const fwd = req.headers['x-forwarded-for'];
+    const clientIp = (Array.isArray(fwd) ? fwd[0] : fwd || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    wsCountByIp.set(clientIp, (wsCountByIp.get(clientIp) ?? 0) + 1);
+    let ipReleased = false;
+    const releaseIp = () => {
+      if (ipReleased) return;
+      ipReleased = true;
+      const next = (wsCountByIp.get(clientIp) ?? 1) - 1;
+      if (next <= 0) wsCountByIp.delete(clientIp);
+      else wsCountByIp.set(clientIp, next);
+    };
+
     const session: ClientSession = {
       playerId: `p_${crypto.randomBytes(6).toString('hex')}`,
+      clientIp,
       roomId: null,
       msgWindowStart: Date.now(),
       msgCount: 0,
+      rtcWindowStart: Date.now(),
+      rtcCount: 0,
+      lastFireMs: 0,
     };
 
     safeSend(ws, {
@@ -889,10 +949,23 @@ async function startServer() {
       }
 
       if (msg.type === 'rtc:signal') {
+        if (now - session.rtcWindowStart >= 1000) {
+          session.rtcWindowStart = now;
+          session.rtcCount = 0;
+        }
+        session.rtcCount += 1;
+        if (session.rtcCount > MAX_RTC_SIGNALS_PER_SECOND) return;
         const targetId = sanitizeId(msg.targetPlayerId, 40);
         if (!targetId || targetId === self.playerId) return;
         const targetSock = room.sockets.get(targetId);
-        if (!targetSock || !msg.signal || typeof msg.signal !== 'object') return;
+        if (!targetSock || !msg.signal || typeof msg.signal !== 'object' || Array.isArray(msg.signal)) return;
+        let signalLen = 0;
+        try {
+          signalLen = JSON.stringify(msg.signal).length;
+        } catch {
+          return;
+        }
+        if (signalLen > MAX_RTC_SIGNAL_BYTES) return;
         safeSend(targetSock, {
           type: 'rtc:signal',
           fromPlayerId: self.playerId,
@@ -912,10 +985,7 @@ async function startServer() {
         if (typeof msg.weaponId === 'string') {
           self.weaponId = sanitizeId(msg.weaponId, 32) || self.weaponId;
         }
-        if (typeof msg.hp === 'number') {
-          self.hp = clampNum(msg.hp, 0, self.maxHp, self.hp);
-          self.alive = self.hp > 0;
-        }
+        // Server owns PvP HP/alive state — client input:move cannot self-heal or resurrect.
 
         // Coalesce movement into dirtyPlayers so 15 Hz server tick batches once per room (zero broadcast storm!)
         room.dirtyPlayers.add(self.playerId);
@@ -923,6 +993,9 @@ async function startServer() {
       }
 
       if (msg.type === 'combat:fire') {
+        if (!self.alive) return;
+        if (now - session.lastFireMs < MIN_FIRE_INTERVAL_MS) return;
+        session.lastFireMs = now;
         const origin = Array.isArray(msg.origin) ? msg.origin : [self.x, self.y + 1.4, self.z];
         const dir = Array.isArray(msg.dir) ? msg.dir : [0, 0, -1];
         const targetId = typeof msg.targetId === 'string' ? sanitizeId(msg.targetId, 40) : '';
@@ -980,9 +1053,11 @@ async function startServer() {
     });
 
     ws.on('close', () => {
+      releaseIp();
       removePlayerFromRoom(session);
     });
     ws.on('error', () => {
+      releaseIp();
       removePlayerFromRoom(session);
     });
   });

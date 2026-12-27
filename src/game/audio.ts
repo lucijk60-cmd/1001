@@ -13,6 +13,8 @@ export class HorrorAudioEngine {
   private droneStarted = false;
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
+  private stormGain: GainNode | null = null;
+  private stormTargetGain = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
   private masterVolume = 0.75;
@@ -149,7 +151,56 @@ export class HorrorAudioEngine {
       bp.connect(ng);
       ng.connect(this.ambientGain);
       noise.start(now);
+
+      // Monsoon storm rain & wind loop (faded smoothly via stormGain)
+      const rainSrc = this.ctx.createBufferSource();
+      rainSrc.buffer = this.noiseBuffer;
+      rainSrc.loop = true;
+      const rainHp = this.ctx.createBiquadFilter();
+      rainHp.type = 'highpass';
+      rainHp.frequency.setValueAtTime(680, now);
+      const rainLp = this.ctx.createBiquadFilter();
+      rainLp.type = 'lowpass';
+      rainLp.frequency.setValueAtTime(4200, now);
+      const rainG = this.ctx.createGain();
+      rainG.gain.setValueAtTime(this.stormTargetGain, now);
+      rainSrc.connect(rainHp);
+      rainHp.connect(rainLp);
+      rainLp.connect(rainG);
+      rainG.connect(this.ambientGain);
+      rainSrc.start(now);
+      this.stormGain = rainG;
     }
+  }
+
+  public setStormAmbience(active: boolean): void {
+    this.stormTargetGain = active ? 0.34 : 0;
+    if (this.ctx && this.stormGain) {
+      this.stormGain.gain.setTargetAtTime(this.stormTargetGain, this.ctx.currentTime, 0.45);
+    }
+  }
+
+  public playThunder(intensity = 0.75): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const delay = 0.25 + Math.random() * 0.45;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(220, now + delay);
+    lp.frequency.exponentialRampToValueAtTime(68, now + delay + 2.4);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now + delay);
+    g.gain.linearRampToValueAtTime(0.28 * intensity, now + delay + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + delay + 2.6);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now + delay);
+    src.stop(now + delay + 2.75);
   }
 
   public update(

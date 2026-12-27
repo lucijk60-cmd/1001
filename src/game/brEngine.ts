@@ -27,6 +27,7 @@ import {
   updateHumanoidAnimation,
   type HumanoidRig,
 } from './humanoidRig';
+import { preloadHeroCharacterGLB } from './heroGlbPipeline';
 import { buildBangladeshLobby, type BangladeshLobbyRig, type LobbySlotStatus } from './lobbyScene';
 import {
   buildAirdropMesh,
@@ -263,6 +264,9 @@ export class BattleRoyaleEngine {
   private muzzleFlashMesh: THREE.Mesh;
   private muzzleLight: THREE.PointLight;
   private muzzleTimer = 0;
+  private flashlight: THREE.SpotLight | null = null;
+  private flashlightTarget: THREE.Object3D | null = null;
+  private flashlightOn = false;
 
   private zoneMesh: THREE.Mesh;
   private hemiLight: THREE.HemisphereLight;
@@ -531,6 +535,8 @@ export class BattleRoyaleEngine {
     Object.values(this.mats).forEach((v) => {
       if (v instanceof THREE.Material) this.sharedMaterials.add(v);
     });
+    // Non-blocking preload of production rigged/animated GLB character asset
+    void preloadHeroCharacterGLB();
 
     this.world = buildBattleRoyaleWorld(
       this.mats,
@@ -579,6 +585,16 @@ export class BattleRoyaleEngine {
 
     this.muzzleLight = new THREE.PointLight(0xffb84d, 0, 12, 2);
     this.scene.add(this.muzzleLight);
+
+    // Tactical player flashlight for night/storm immersion (skipped on software WebGL to protect FPS)
+    if (!this.isSoftwareGl) {
+      this.flashlight = new THREE.SpotLight(0xfff0cc, 0, 28, Math.PI * 0.19, 0.55, 1.5);
+      this.flashlight.castShadow = false;
+      this.flashlightTarget = new THREE.Object3D();
+      this.scene.add(this.flashlight);
+      this.scene.add(this.flashlightTarget);
+      this.flashlight.target = this.flashlightTarget;
+    }
 
     this.applyDayNight(this.settings.dayNightMode);
     this.applyPlayerCharacterVisuals(initialSave);
@@ -659,6 +675,9 @@ export class BattleRoyaleEngine {
 
   private applyDayNight(mode: GameSettings['dayNightMode']): void {
     this.waterSky.setMood(mode, this.scene, this.hemiLight, this.sunKey);
+    this.world.setWetness(mode === 'storm');
+    this.audio.setStormAmbience(mode === 'storm');
+    this.flashlightOn = mode === 'night' || mode === 'storm';
     const expMap: Record<GameSettings['dayNightMode'], number> = {
       day: 1.02,
       foggy_dawn: 1.08,
@@ -670,6 +689,11 @@ export class BattleRoyaleEngine {
     if (this.bloomPass) {
       this.bloomPass.strength = mode === 'day' ? 0.18 : mode === 'storm' ? 0.42 : 0.34;
     }
+  }
+
+  public toggleFlashlight(): void {
+    this.flashlightOn = !this.flashlightOn;
+    this.showToast(this.flashlightOn ? 'Tactical Flashlight ON' : 'Tactical Flashlight OFF');
   }
 
   public syncRemotePlayer(snap: {
@@ -1968,6 +1992,7 @@ export class BattleRoyaleEngine {
     else if (e.code === 'Digit2') this.switchSlot(1);
     else if (e.code === 'Digit3') this.switchSlot(2);
     else if (e.code === 'KeyV') this.toggleCameraMode();
+    else if (e.code === 'KeyL') this.toggleFlashlight();
     else if (e.code === 'KeyM') this.callbacks.onToggleModal('map');
     else if (e.code === 'KeyI' || e.code === 'Tab') {
       e.preventDefault();
@@ -2195,12 +2220,15 @@ export class BattleRoyaleEngine {
         (b.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.85;
       }
     }
-    // Storm lightning flash cycle
+    // Storm lightning flash cycle + synced distant thunder rumble
     if (this.settings.dayNightMode === 'storm') {
       this.lightningCd -= dt;
       if (this.lightningCd <= 0) {
         this.lightningBoost = 1.0;
         this.lightningCd = 5.5 + Math.random() * 8.5;
+        if (this.screen === 'playing') {
+          this.audio.playThunder(0.7 + Math.random() * 0.3);
+        }
       }
       this.lightningBoost = Math.max(0, this.lightningBoost - dt * 3.8);
     } else {
@@ -2543,6 +2571,17 @@ export class BattleRoyaleEngine {
     const fwdZ = -Math.cos(this.camYaw);
     this.muzzleFlashMesh.position.set(this.px + fwdX * 0.9, this.py + 1.35, this.pz + fwdZ * 0.9);
     this.muzzleLight.position.copy(this.muzzleFlashMesh.position);
+    if (this.flashlight && this.flashlightTarget) {
+      const pitchDrop = Math.sin(this.camPitch);
+      const horiz = Math.cos(this.camPitch);
+      this.flashlight.intensity = this.flashlightOn && this.screen === 'playing' ? 4.2 : 0;
+      this.flashlight.position.set(this.px + fwdX * 0.42, this.py + (this.crouching ? 1.05 : 1.48), this.pz + fwdZ * 0.42);
+      this.flashlightTarget.position.set(
+        this.px + fwdX * horiz * 14,
+        this.py + 1.4 - pitchDrop * 14,
+        this.pz + fwdZ * horiz * 14
+      );
+    }
 
     // --- THIRD-PERSON / FIRST-PERSON SHOOTER CAMERA (terrain-safe + subtle footfall micro-bob) ---
     const targetFov = this.aiming ? 44 : this.sprinting && actualSpeed > 3.5 ? 70 : 62;
@@ -3188,6 +3227,15 @@ export class BattleRoyaleEngine {
     this.sharedBurstGeo.dispose();
     this.muzzleFlashMesh.geometry.dispose();
     (this.muzzleFlashMesh.material as THREE.Material).dispose();
+    if (this.flashlight) {
+      this.scene.remove(this.flashlight);
+      this.flashlight.dispose();
+      this.flashlight = null;
+    }
+    if (this.flashlightTarget) {
+      this.scene.remove(this.flashlightTarget);
+      this.flashlightTarget = null;
+    }
     if (this.scene.environment) {
       this.scene.environment.dispose();
       this.scene.environment = null;

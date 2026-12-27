@@ -38,16 +38,27 @@ export interface HumanoidRig {
   pantsMat: THREE.MeshStandardMaterial;
   accentMat: THREE.MeshStandardMaterial;
   skinMat: THREE.MeshPhysicalMaterial;
+  upperArmMat: THREE.MeshPhysicalMaterial;
+  forearmMat: THREE.MeshPhysicalMaterial;
+  handMat: THREE.MeshPhysicalMaterial;
+  shoeUpperMat: THREE.MeshStandardMaterial;
+  shoeSoleMat: THREE.MeshStandardMaterial;
   outfitMeshes: {
     helmet: THREE.Object3D;
     boonie: THREE.Object3D;
     gasMask: THREE.Object3D;
     bandana: THREE.Object3D;
     backpackField: THREE.Object3D;
+    backpackHero: THREE.Object3D;
     backpackAssault: THREE.Object3D;
     backpackMedic: THREE.Object3D;
     vestOverlay: THREE.Object3D;
     hoodOverlay: THREE.Object3D;
+    tacticalTrim: THREE.Object3D[];
+    teeTrim: THREE.Object3D[];
+    heroPackStraps: THREE.Object3D[];
+    cargoFlaps: THREE.Object3D[];
+    watchGroup: THREE.Object3D;
   };
   evolutionParts: {
     tier1: THREE.Object3D[];
@@ -84,10 +95,10 @@ export interface HumanoidAnimState {
 }
 
 export const DEFAULT_OUTFIT: CharacterOutfit = {
-  jacket: 'tactical_coat',
+  jacket: 'casual_tee',
   headgear: 'none',
   backpack: 'field_pack',
-  dyeColor: '#2d3b46',
+  dyeColor: '#b39f8d',
 };
 
 // ===== Procedural Canvas PBR Texture Cache (zero external 404 assets) =====
@@ -96,6 +107,19 @@ let cachedFabricBump: THREE.CanvasTexture | null = null;
 let cachedLeatherBump: THREE.CanvasTexture | null = null;
 let cachedHairBump: THREE.CanvasTexture | null = null;
 let cachedFaceShadeMap: THREE.CanvasTexture | null = null;
+let cachedHeroFaceProj: THREE.Texture | null = null;
+
+function getHeroFaceProjectionTexture(): THREE.Texture | null {
+  if (typeof window === 'undefined') return null;
+  if (cachedHeroFaceProj) return cachedHeroFaceProj;
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load('/assets/characters/hero_face_projection.png');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = true;
+  tex.needsUpdate = true;
+  cachedHeroFaceProj = tex;
+  return tex;
+}
 
 function createCanvas(size = 128): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -334,7 +358,7 @@ export function buildHumanoidRig(
     metalness: 0.0,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2328,
+    color: outfit.jacket === 'casual_tee' ? 0x35363d : 0x1e2328,
     bumpMap: getFabricBump(),
     bumpScale: 0.006,
     roughness: 0.9,
@@ -357,8 +381,34 @@ export function buildHumanoidRig(
     roughness: 0.52,
     metalness: 0.12,
   });
+  const matteBlackPackMat = new THREE.MeshStandardMaterial({
+    color: 0x18181d,
+    bumpMap: getFabricBump(),
+    bumpScale: 0.007,
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+  const shoeUpperMat = new THREE.MeshStandardMaterial({
+    color: outfit.jacket === 'casual_tee' ? 0x141519 : 0x221a15,
+    bumpMap: getLeatherBump(),
+    bumpScale: 0.004,
+    roughness: 0.55,
+    metalness: 0.08,
+  });
+  const shoeSoleMat = new THREE.MeshStandardMaterial({
+    color: outfit.jacket === 'casual_tee' ? 0x24262c : 0x2c3238,
+    roughness: 0.86,
+    metalness: 0.04,
+  });
+  const upperArmMat = jacketMat.clone();
+  const forearmMat = skinMat.clone();
+  const handMat = skinMat.clone();
+  const tacticalTrim: THREE.Object3D[] = [];
+  const teeTrim: THREE.Object3D[] = [];
+  const heroPackStraps: THREE.Object3D[] = [];
+  const cargoFlaps: THREE.Object3D[] = [];
   const hairColorHex =
-    charDef.id === 'mara' ? 0x1a1210 : charDef.id === 'kael' ? 0x101216 : charDef.id === 'dante' ? 0x251a14 : 0x191310;
+    charDef.id === 'mara' ? 0x1a1210 : charDef.id === 'kael' ? 0x101216 : charDef.id === 'dante' ? 0x251a14 : 0x141319;
   const hairMat = new THREE.MeshStandardMaterial({
     color: hairColorHex,
     bumpMap: getHairBump(),
@@ -435,11 +485,12 @@ export function buildHumanoidRig(
     hips.add(loop);
   }
 
-  // Side hip tactical drop-holster strap (adds silhouette asymmetry & realism)
+  // Side hip tactical drop-holster strap (hidden in clean casual T-shirt hero outfit)
   const thighStrap = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.14, 0.026), leatherMat);
   thighStrap.position.set(0.172, -0.04, 0.0);
   thighStrap.rotation.z = 0.12;
   hips.add(thighStrap);
+  tacticalTrim.push(thighStrap);
 
   // === SPINE / ABDOMEN (natural athletic waist taper) ===
   const spine = new THREE.Group();
@@ -499,6 +550,15 @@ export function buildHumanoidRig(
   const innerNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.095, 0.08, 16), innerShirtMat);
   innerNeck.position.set(0, 0.278, -0.008);
   chest.add(innerNeck);
+  tacticalTrim.push(innerNeck);
+
+  // Clean unbranded beige crew-neck T-shirt collar rib
+  const teeCrewRib = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.011, 10, 22), jacketMat);
+  teeCrewRib.rotation.x = Math.PI / 2 - 0.12;
+  teeCrewRib.scale.set(1.06, 1.0, 1.1);
+  teeCrewRib.position.set(0, 0.292, -0.006);
+  chest.add(teeCrewRib);
+  teeTrim.push(teeCrewRib);
 
   // Folded structured jacket collar
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.094, 0.025, 10, 20), jacketMat);
@@ -506,25 +566,45 @@ export function buildHumanoidRig(
   collar.scale.set(1.06, 1.0, 1.15);
   collar.position.set(0, 0.292, 0.012);
   chest.add(collar);
+  tacticalTrim.push(collar);
 
-  // Center zipper & subtle jacket lapels
+  // Center zipper & subtle jacket lapels (hidden in clean casual T-shirt hero outfit)
   const zipLine = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.014), gearMat);
   zipLine.position.set(0, 0.04, -0.158);
   chest.add(zipLine);
+  tacticalTrim.push(zipLine);
   [-0.046, 0.046].forEach((lx) => {
     const lapel = new THREE.Mesh(makeRoundedBox(0.042, 0.18, 0.016, 0.004), jacketMat);
     lapel.position.set(lx, 0.21, -0.146);
     lapel.rotation.z = lx < 0 ? 0.32 : -0.32;
     lapel.rotation.x = -0.12;
     chest.add(lapel);
+    tacticalTrim.push(lapel);
   });
 
-  // Chest harness straps
+  // Chest harness straps (tactical outfits only)
   [-0.105, 0.105].forEach((x) => {
     const strap = new THREE.Mesh(makeRoundedBox(0.036, 0.28, 0.022, 0.005), leatherMat);
     strap.position.set(x, 0.14, -0.15);
     strap.rotation.z = x * 0.42;
     chest.add(strap);
+    tacticalTrim.push(strap);
+  });
+
+  // Contoured matte black backpack shoulder straps for clean casual hero outfit
+  [-0.118, 0.118].forEach((x) => {
+    const bStrapF = new THREE.Mesh(makeRoundedBox(0.036, 0.285, 0.018, 0.006), matteBlackPackMat);
+    bStrapF.position.set(x, 0.155, -0.144);
+    bStrapF.rotation.z = x * 0.36;
+    bStrapF.rotation.x = -0.06;
+    const bStrapTop = new THREE.Mesh(makeRoundedBox(0.042, 0.026, 0.21, 0.006), matteBlackPackMat);
+    bStrapTop.position.set(x * 0.98, 0.278, -0.01);
+    bStrapTop.rotation.z = x < 0 ? 0.16 : -0.16;
+    const bStrapPad = new THREE.Mesh(makeRoundedBox(0.044, 0.15, 0.024, 0.007), matteBlackPackMat);
+    bStrapPad.position.set(x * 1.03, 0.195, -0.152);
+    bStrapPad.rotation.z = x * 0.34;
+    chest.add(bStrapF, bStrapTop, bStrapPad);
+    heroPackStraps.push(bStrapF, bStrapTop, bStrapPad);
   });
 
   // Tactical Vest Overlay (beveled realistic plate carrier instead of boxy slab)
@@ -585,6 +665,25 @@ export function buildHumanoidRig(
   bedroll.position.set(0, 0.355, 0.198);
   backpackField.add(packShell, bedroll);
   chest.add(backpackField);
+
+  // Clean matte black urban survivor backpack (matches hero reference sheet)
+  const backpackHero = new THREE.Group();
+  const hPackMain = new THREE.Mesh(makeRoundedBox(0.275, 0.355, 0.125, 0.028), matteBlackPackMat);
+  hPackMain.position.set(0, 0.125, 0.195);
+  hPackMain.castShadow = true;
+  const hPackOuter = new THREE.Mesh(makeRoundedBox(0.225, 0.19, 0.052, 0.018), matteBlackPackMat);
+  hPackOuter.position.set(0, 0.068, 0.258);
+  const hPackHandle = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 14, Math.PI), matteBlackPackMat);
+  hPackHandle.position.set(0, 0.305, 0.185);
+  const hPackBuckle = new THREE.Mesh(makeRoundedBox(0.23, 0.016, 0.022, 0.004), gearMat);
+  hPackBuckle.position.set(0, 0.17, 0.268);
+  [-0.14, 0.14].forEach((px) => {
+    const sidePocket = new THREE.Mesh(makeRoundedBox(0.034, 0.13, 0.088, 0.01), matteBlackPackMat);
+    sidePocket.position.set(px, 0.055, 0.198);
+    backpackHero.add(sidePocket);
+  });
+  backpackHero.add(hPackMain, hPackOuter, hPackHandle, hPackBuckle);
+  chest.add(backpackHero);
 
   const backpackAssault = new THREE.Group();
   const apack = new THREE.Mesh(makeRoundedBox(0.25, 0.33, 0.13, 0.014), gearMat);
@@ -747,6 +846,74 @@ export function buildHumanoidRig(
   lowerLip.position.set(0, 0.052, -0.087);
   head.add(upperLip, lowerLip);
 
+  // Feathered portrait UV projection on curved front face relief for default hero likeness
+  if (charDef.id === 'vex') {
+    const faceProjTex = getHeroFaceProjectionTexture();
+    if (faceProjTex) {
+      const faceProjGeo = new THREE.PlaneGeometry(0.142, 0.152, 16, 16);
+      const posAttr = faceProjGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i);
+        const vy = posAttr.getY(i);
+        const nx = vx / 0.071;
+        const ny = vy / 0.076;
+        // Positive local Z curves outward toward -Z after the 180° Y rotation below
+        const curveZ = Math.max(0, 1.0 - nx * nx * 0.58 - ny * ny * 0.4) * 0.036;
+        posAttr.setZ(i, curveZ);
+      }
+      faceProjGeo.computeVertexNormals();
+      const faceProjMat = new THREE.MeshPhysicalMaterial({
+        map: faceProjTex,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.6,
+        metalness: 0.0,
+        sheen: 0.25,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(0xd98a76),
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const faceProjMesh = new THREE.Mesh(faceProjGeo, faceProjMat);
+      faceProjMesh.position.set(0, 0.108, -0.07);
+      // Plane faces +Z by default; flip to face forward (-Z)
+      faceProjMesh.rotation.y = Math.PI;
+      head.add(faceProjMesh);
+    }
+
+    // Subtle sculpted dark jawline beard, chin beard & trimmed mustache (visible from side/3/4 angles)
+    const beardMat = new THREE.MeshStandardMaterial({
+      color: 0x161314,
+      bumpMap: getHairBump(),
+      bumpScale: 0.006,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    const chinBeard = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), beardMat);
+    chinBeard.scale.set(1.22, 0.56, 0.92);
+    chinBeard.position.set(0, 0.022, -0.056);
+    head.add(chinBeard);
+    [-1, 1].forEach((side) => {
+      for (let i = 0; i < 4; i++) {
+        const t = i / 3;
+        const jawTuft = new THREE.Mesh(new THREE.SphereGeometry(0.017 - t * 0.002, 8, 6), beardMat);
+        jawTuft.scale.set(0.85, 0.72, 1.15);
+        jawTuft.position.set(
+          side * (0.042 + t * 0.036),
+          0.028 + t * 0.066,
+          -0.06 + t * 0.052
+        );
+        head.add(jawTuft);
+      }
+      // Subtle trimmed mustache contour
+      const stache = new THREE.Mesh(new THREE.CapsuleGeometry(0.0042, 0.018, 4, 6), beardMat);
+      stache.rotation.z = Math.PI / 2 + side * -0.18;
+      stache.position.set(side * 0.016, 0.069, -0.09);
+      head.add(stache);
+    });
+  }
+
   // Layered Natural Hair Volume (crown, textured back/nape, sideburns & styled front sweep)
   const hairGroup = new THREE.Group();
   const hairCap = new THREE.Mesh(
@@ -764,14 +931,58 @@ export function buildHumanoidRig(
   hairBack.position.set(0, 0.125, 0.048);
   hairGroup.add(hairBack);
 
-  // Subtle styled front quiff / parted strands framing forehead
-  const frontSweepL = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.058, 5, 8), hairMat);
-  frontSweepL.position.set(-0.028, 0.214, -0.062);
-  frontSweepL.rotation.set(0.42, 0.22, 1.25);
-  const frontSweepR = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.048, 5, 8), hairMat);
-  frontSweepR.position.set(0.042, 0.205, -0.058);
-  frontSweepR.rotation.set(0.35, -0.2, -1.05);
-  hairGroup.add(frontSweepL, frontSweepR);
+  if (charDef.id === 'vex') {
+    // Rich curly dark messy fringe matching reference headshot & turnaround views
+    let hSeed = 918273;
+    const hRand = () => {
+      hSeed = (hSeed * 16807) % 2147483647;
+      return (hSeed - 1) / 2147483646;
+    };
+    // Crown & side curly volume clusters
+    for (let i = 0; i < 28; i++) {
+      const ang = (i / 28) * Math.PI * 2;
+      const ring = i % 3;
+      const rad = 0.072 + ring * 0.016;
+      const cx = Math.sin(ang) * rad * 0.96;
+      const cz = Math.cos(ang) * rad * 1.05 + 0.012;
+      const cy = 0.238 - ring * 0.024 + (hRand() - 0.5) * 0.016;
+      const curl = new THREE.Mesh(new THREE.SphereGeometry(0.028 + hRand() * 0.012, 9, 8), hairMat);
+      curl.scale.set(1.0 + hRand() * 0.25, 0.78 + hRand() * 0.22, 1.0 + hRand() * 0.2);
+      curl.position.set(cx, cy, cz);
+      curl.rotation.set(hRand() * 0.6, hRand() * 0.9, hRand() * 0.6);
+      hairGroup.add(curl);
+    }
+    // Signature messy forward curly fringe sweeping onto forehead
+    const fringeOffsets: Array<[number, number, number, number]> = [
+      [-0.068, 0.184, -0.068, 0.026],
+      [-0.044, 0.194, -0.086, 0.028],
+      [-0.016, 0.19, -0.095, 0.03],
+      [0.014, 0.196, -0.094, 0.029],
+      [0.042, 0.192, -0.086, 0.027],
+      [0.068, 0.182, -0.068, 0.025],
+      [-0.032, 0.214, -0.082, 0.027],
+      [0.004, 0.222, -0.086, 0.031],
+      [0.036, 0.212, -0.08, 0.028],
+      [-0.056, 0.168, -0.072, 0.018],
+      [0.054, 0.168, -0.072, 0.018],
+    ];
+    fringeOffsets.forEach(([fx, fy, fz, fr]) => {
+      const fCurl = new THREE.Mesh(new THREE.SphereGeometry(fr, 9, 8), hairMat);
+      fCurl.scale.set(1.12, 0.76, 0.95);
+      fCurl.position.set(fx, fy, fz);
+      fCurl.rotation.set(0.3 + hRand() * 0.3, hRand() * 0.6, (hRand() - 0.5) * 0.5);
+      hairGroup.add(fCurl);
+    });
+  } else {
+    // Subtle styled front quiff / parted strands framing forehead
+    const frontSweepL = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.058, 5, 8), hairMat);
+    frontSweepL.position.set(-0.028, 0.214, -0.062);
+    frontSweepL.rotation.set(0.42, 0.22, 1.25);
+    const frontSweepR = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.048, 5, 8), hairMat);
+    frontSweepR.position.set(0.042, 0.205, -0.058);
+    frontSweepR.rotation.set(0.35, -0.2, -1.05);
+    hairGroup.add(frontSweepL, frontSweepR);
+  }
 
   // Subtle sideburns tucked in front of ears
   [-0.084, 0.084].forEach((sx) => {
@@ -862,30 +1073,47 @@ export function buildHumanoidRig(
   bandana.position.set(0, 0.058, -0.064);
   head.add(bandana);
 
-  // === ANATOMICAL ARMS (Rounded deltoid -> Bicep/Tricep -> Elbow -> Forearm -> Sculpted Gloved Hand) ===
+  // === ANATOMICAL ARMS (Rounded deltoid -> Bicep/Tricep -> Elbow -> Forearm -> Sculpted Hand) ===
+  let watchGroup: THREE.Object3D = new THREE.Group();
   const makeArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.228, 0.228, 0);
     chest.add(shoulder);
 
-    // Smooth anatomical deltoid cap (blends smoothly into jacket torso — no stiff robot sphere!)
+    // Smooth anatomical deltoid cap (blends smoothly into T-shirt/jacket shoulder)
     const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), jacketMat);
     deltoid.scale.set(0.95, 1.12, 0.96);
     deltoid.position.set(-side * 0.006, -0.006, 0);
     deltoid.castShadow = true;
     shoulder.add(deltoid);
 
+    // Short T-shirt sleeve extending mid-bicep with soft rolled hem
+    const shortSleeveGeo = makeLimbLathe(
+      [
+        [0.062, -0.145],
+        [0.066, -0.115],
+        [0.065, -0.05],
+        [0.063, 0.0],
+      ],
+      14
+    );
+    shortSleeveGeo.scale(0.96, 1.0, 1.05);
+    const shortSleeve = new THREE.Mesh(shortSleeveGeo, jacketMat);
+    shortSleeve.castShadow = true;
+    shoulder.add(shortSleeve);
+    teeTrim.push(shortSleeve);
+
     const upperArmGeo = makeLimbLathe(
       [
         [0.044, -0.285], // elbow taper
         [0.056, -0.18],  // lower bicep
-        [0.063, -0.08],  // bicep peak
-        [0.062, 0.0],    // shoulder seam
+        [0.062, -0.08],  // bicep peak
+        [0.061, 0.0],    // shoulder seam
       ],
       14
     );
     upperArmGeo.scale(0.94, 1.0, 1.05);
-    const upperArm = new THREE.Mesh(upperArmGeo, jacketMat);
+    const upperArm = new THREE.Mesh(upperArmGeo, upperArmMat);
     upperArm.castShadow = true;
     shoulder.add(upperArm);
 
@@ -893,13 +1121,14 @@ export function buildHumanoidRig(
     elbow.position.set(0, -0.285, 0);
     shoulder.add(elbow);
 
-    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), jacketMat);
+    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), forearmMat);
     elbow.add(elbowJoint);
 
-    // Low-profile soft elbow fabric pad
+    // Low-profile soft elbow fabric pad (tactical outfits only)
     const elbowPad = new THREE.Mesh(makeRoundedBox(0.048, 0.056, 0.022, 0.008), leatherMat);
     elbowPad.position.set(0, 0, 0.036);
     elbow.add(elbowPad);
+    tacticalTrim.push(elbowPad);
 
     const foreGeo = makeLimbLathe(
       [
@@ -911,21 +1140,50 @@ export function buildHumanoidRig(
       14
     );
     foreGeo.scale(0.94, 1.0, 1.04);
-    const forearm = new THREE.Mesh(foreGeo, jacketMat);
+    const forearm = new THREE.Mesh(foreGeo, forearmMat);
     forearm.castShadow = true;
     elbow.add(forearm);
 
-    // Subtle wristwatch/comm strap on left wrist, fitted cuff on right
+    // Tactical jacket cuff (hidden in short-sleeve casual T-shirt mode)
     const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.032, 12), leatherMat);
     cuff.position.y = -0.232;
     elbow.add(cuff);
+    tacticalTrim.push(cuff);
+
+    // Detailed matte black tactical wristwatch on left wrist (matches reference detail callout)
     if (side === -1) {
-      const watch = new THREE.Mesh(makeRoundedBox(0.028, 0.018, 0.014, 0.003), gearMat);
-      watch.position.set(-0.028, -0.234, -0.012);
-      elbow.add(watch);
+      const wg = new THREE.Group();
+      const strap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0355, 0.0365, 0.024, 16),
+        matteBlackPackMat
+      );
+      strap.position.y = -0.228;
+      const caseBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.023, 0.015, 16),
+        new THREE.MeshStandardMaterial({ color: 0x16171c, roughness: 0.35, metalness: 0.65 })
+      );
+      caseBody.rotation.z = Math.PI / 2;
+      caseBody.position.set(-0.034, -0.228, -0.008);
+      const bezel = new THREE.Mesh(
+        new THREE.TorusGeometry(0.0185, 0.0032, 8, 16),
+        new THREE.MeshStandardMaterial({ color: 0x454a54, roughness: 0.25, metalness: 0.85 })
+      );
+      bezel.rotation.y = Math.PI / 2;
+      bezel.position.set(-0.041, -0.228, -0.008);
+      const dial = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.015, 0.003, 16),
+        new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.14, metalness: 0.45 })
+      );
+      dial.rotation.z = Math.PI / 2;
+      dial.position.set(-0.0405, -0.228, -0.008);
+      const handTick = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.01, 0.0025), brassMat);
+      handTick.position.set(-0.0422, -0.225, -0.008);
+      wg.add(strap, caseBody, bezel, dial, handTick);
+      elbow.add(wg);
+      watchGroup = wg;
     }
 
-    // Exposed realistic human wrist skin peeking past cuff
+    // Exposed realistic human wrist skin
     const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.03, 0.028, 12), skinMat);
     wrist.position.y = -0.252;
     elbow.add(wrist);
@@ -935,28 +1193,29 @@ export function buildHumanoidRig(
     elbow.add(hand);
 
     // Sculpted palm + 4 subtly separated curved fingers + natural opposable thumb
-    const palm = new THREE.Mesh(makeRoundedBox(0.058, 0.068, 0.026, 0.008), leatherMat);
+    const palm = new THREE.Mesh(makeRoundedBox(0.058, 0.068, 0.026, 0.008), handMat);
     palm.position.y = -0.032;
     hand.add(palm);
 
-    // Subtle knuckle ridge
+    // Tactical glove knuckle armor (tactical outfits only)
     const knuckle = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.04, 4, 8), gearMat);
     knuckle.rotation.z = Math.PI / 2;
     knuckle.position.set(0, -0.06, 0.009);
     hand.add(knuckle);
+    tacticalTrim.push(knuckle);
 
     // Four natural slightly curled fingers
     for (let f = 0; f < 4; f++) {
       const fx = -0.021 + f * 0.014;
       const flen = f === 1 || f === 2 ? 0.036 : f === 0 ? 0.032 : 0.026;
-      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0062, flen, 4, 6), leatherMat);
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0062, flen, 4, 6), handMat);
       finger.position.set(fx, -0.082 - flen * 0.14, -0.006);
       finger.rotation.x = 0.34;
       hand.add(finger);
     }
 
     // Natural opposable thumb
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, 0.032, 4, 6), leatherMat);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, 0.032, 4, 6), handMat);
     thumb.position.set(-side * 0.034, -0.042, -0.012);
     thumb.rotation.z = side * 0.42;
     thumb.rotation.x = 0.25;
@@ -992,10 +1251,13 @@ export function buildHumanoidRig(
     thigh.castShadow = true;
     hip.add(thigh);
 
-    // Subtle cargo pocket on outer thigh
-    const pocket = new THREE.Mesh(makeRoundedBox(0.022, 0.125, 0.09, 0.005), pantsMat);
-    pocket.position.set(side * 0.086, -0.22, 0.0);
-    hip.add(pocket);
+    // Cargo pocket + top flap on outer thigh (signature look of hero charcoal-grey cargo pants)
+    const pocket = new THREE.Mesh(makeRoundedBox(0.026, 0.145, 0.102, 0.006), pantsMat);
+    pocket.position.set(side * 0.088, -0.22, 0.0);
+    const pocketFlap = new THREE.Mesh(makeRoundedBox(0.03, 0.032, 0.106, 0.004), pantsMat);
+    pocketFlap.position.set(side * 0.09, -0.156, 0.0);
+    hip.add(pocket, pocketFlap);
+    cargoFlaps.push(pocketFlap);
 
     const knee = new THREE.Group();
     knee.position.set(0, -0.415, 0);
@@ -1004,10 +1266,11 @@ export function buildHumanoidRig(
     const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), pantsMat);
     knee.add(kneeJoint);
 
-    // Rounded contoured low-profile knee pad
+    // Rounded contoured low-profile knee pad (tactical outfits only)
     const kneePad = new THREE.Mesh(makeRoundedBox(0.074, 0.08, 0.026, 0.01), gearMat);
     kneePad.position.set(0, 0.002, -0.056);
     knee.add(kneePad);
+    tacticalTrim.push(kneePad);
 
     const calfGeo = makeLimbLathe(
       [
@@ -1028,20 +1291,20 @@ export function buildHumanoidRig(
     ankle.position.set(0, -0.4, 0);
     knee.add(ankle);
 
-    // Fitted leather lace-up combat boot with natural arch & tread sole
-    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.048, 0.09, 14), leatherMat);
-    bootShaft.position.set(0, 0.022, 0.004);
+    // Black sneakers/shoes (default hero requirement) or leather tactical boots
+    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.048, 0.085, 14), shoeUpperMat);
+    bootShaft.position.set(0, 0.02, 0.004);
     bootShaft.castShadow = true;
-    const bootBody = new THREE.Mesh(makeRoundedBox(0.092, 0.062, 0.195, 0.014), leatherMat);
+    const bootBody = new THREE.Mesh(makeRoundedBox(0.094, 0.062, 0.195, 0.014), shoeUpperMat);
     bootBody.position.set(0, -0.028, -0.048);
     bootBody.castShadow = true;
-    const bootToe = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 10), leatherMat);
+    const bootToe = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 10), shoeUpperMat);
     bootToe.scale.set(0.98, 0.64, 1.18);
     bootToe.position.set(0, -0.036, -0.128);
-    const bootSole = new THREE.Mesh(makeRoundedBox(0.098, 0.022, 0.228, 0.006), gearMat);
+    const bootSole = new THREE.Mesh(makeRoundedBox(0.1, 0.024, 0.23, 0.006), shoeSoleMat);
     bootSole.position.set(0, -0.062, -0.054);
     // Subtle heel lug
-    const bootHeel = new THREE.Mesh(makeRoundedBox(0.096, 0.018, 0.065, 0.005), gearMat);
+    const bootHeel = new THREE.Mesh(makeRoundedBox(0.098, 0.018, 0.065, 0.005), shoeSoleMat);
     bootHeel.position.set(0, -0.066, 0.026);
     ankle.add(bootShaft, bootBody, bootToe, bootSole, bootHeel);
 
@@ -1100,16 +1363,27 @@ export function buildHumanoidRig(
     pantsMat,
     accentMat,
     skinMat,
+    upperArmMat,
+    forearmMat,
+    handMat,
+    shoeUpperMat,
+    shoeSoleMat,
     outfitMeshes: {
       helmet,
       boonie,
       gasMask,
       bandana,
       backpackField,
+      backpackHero,
       backpackAssault,
       backpackMedic,
       vestOverlay,
       hoodOverlay,
+      tacticalTrim,
+      teeTrim,
+      heroPackStraps,
+      cargoFlaps,
+      watchGroup,
     },
     evolutionParts: { tier1, tier2, tier3 },
     animState: {
@@ -1152,22 +1426,58 @@ export function applyCharacterOutfit(
   charDef: CharacterDef,
   outfit: CharacterOutfit
 ): void {
+  const isCasualHero = outfit.jacket === 'casual_tee';
+
   rig.skinMat.color.setHex(charDef.skinColor);
   rig.accentMat.color.setHex(charDef.accentColor);
-  rig.jacketMat.color.set(outfit.dyeColor || `#${charDef.coatColor.toString(16).padStart(6, '0')}`);
+  const jacketHex =
+    isCasualHero && (!outfit.dyeColor || outfit.dyeColor === '#2d3b46')
+      ? '#b39f8d'
+      : outfit.dyeColor || `#${charDef.coatColor.toString(16).padStart(6, '0')}`;
+  rig.jacketMat.color.set(jacketHex);
+
+  // Swap arms & hands cleanly between bare tanned skin (casual beige T-shirt) and sleeves/gloves (tactical)
+  if (isCasualHero) {
+    rig.upperArmMat.color.setHex(charDef.skinColor);
+    rig.upperArmMat.roughness = 0.58;
+    rig.forearmMat.color.setHex(charDef.skinColor);
+    rig.forearmMat.roughness = 0.58;
+    rig.handMat.color.setHex(charDef.skinColor);
+    rig.handMat.roughness = 0.58;
+    rig.pantsMat.color.setHex(0x35363d); // Charcoal-grey cargo pants
+    rig.shoeUpperMat.color.setHex(0x141519); // Explicit black shoes
+    rig.shoeSoleMat.color.setHex(0x24262c);
+  } else {
+    rig.upperArmMat.color.copy(rig.jacketMat.color);
+    rig.upperArmMat.roughness = 0.88;
+    rig.forearmMat.color.copy(rig.jacketMat.color);
+    rig.forearmMat.roughness = 0.88;
+    rig.handMat.color.setHex(0x221a15); // Tactical leather gloves
+    rig.handMat.roughness = 0.52;
+    rig.pantsMat.color.setHex(0x1e2328);
+    rig.shoeUpperMat.color.setHex(0x221a15);
+    rig.shoeSoleMat.color.setHex(0x2c3238);
+  }
 
   const om = rig.outfitMeshes;
   om.vestOverlay.visible = outfit.jacket === 'ranger_vest' || outfit.jacket === 'tactical_coat';
   om.hoodOverlay.visible = outfit.jacket === 'urban_hoodie';
+  om.tacticalTrim.forEach((o) => (o.visible = !isCasualHero));
+  om.teeTrim.forEach((o) => (o.visible = isCasualHero));
+  om.cargoFlaps.forEach((o) => (o.visible = isCasualHero));
+  om.watchGroup.visible = true;
 
   om.helmet.visible = outfit.headgear === 'combat_helmet';
   om.boonie.visible = outfit.headgear === 'boonie_hat';
   om.gasMask.visible = outfit.headgear === 'gas_mask';
   om.bandana.visible = outfit.headgear === 'bandana_mask';
 
-  om.backpackField.visible = outfit.backpack === 'field_pack';
+  const hasPack = outfit.backpack !== 'none';
+  om.backpackField.visible = outfit.backpack === 'field_pack' && !isCasualHero;
+  om.backpackHero.visible = outfit.backpack === 'field_pack' && isCasualHero;
   om.backpackAssault.visible = outfit.backpack === 'assault_rig';
   om.backpackMedic.visible = outfit.backpack === 'medic_bag';
+  om.heroPackStraps.forEach((o) => (o.visible = isCasualHero && hasPack));
 }
 
 export function applyHumanoidEvolution(rig: HumanoidRig, tier: number): void {

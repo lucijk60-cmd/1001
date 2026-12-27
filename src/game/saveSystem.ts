@@ -46,10 +46,10 @@ import type {
 } from './types';
 
 export const DEFAULT_CHARACTER_OUTFIT: CharacterOutfit = {
-  jacket: 'tactical_coat',
+  jacket: 'casual_tee',
   headgear: 'none',
   backpack: 'field_pack',
-  dyeColor: '#2d3b46',
+  dyeColor: '#b39f8d',
 };
 
 function createDefaultBrStats(): BrMatchStats {
@@ -431,7 +431,7 @@ function sanitizeSave(raw: unknown): SaveData {
     })(),
     outfit: (() => {
       const o = (obj.outfit ?? {}) as Partial<CharacterOutfit>;
-      const validJackets: OutfitJacketStyle[] = ['tactical_coat', 'ranger_vest', 'urban_hoodie'];
+      const validJackets: OutfitJacketStyle[] = ['casual_tee', 'tactical_coat', 'ranger_vest', 'urban_hoodie'];
       const validHeadgear: OutfitHeadgearStyle[] = ['none', 'combat_helmet', 'boonie_hat', 'gas_mask', 'bandana_mask'];
       const validBackpacks: OutfitBackpackStyle[] = ['none', 'field_pack', 'assault_rig', 'medic_bag'];
       const dye = typeof o.dyeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.dyeColor)

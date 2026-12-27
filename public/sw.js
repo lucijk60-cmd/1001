@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dlb-horror-v2';
+const CACHE_NAME = 'dlb-horror-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -6,6 +6,7 @@ const STATIC_ASSETS = [
   '/icon.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
 ];
 
@@ -35,7 +36,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigation routes (supports / and /mobile cleanly)
+  // Network-first for HTML navigation routes
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)
@@ -46,17 +47,37 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match('/index.html').then((m) => m || new Response('Offline', { status: 503 })))
     );
     return;
   }
 
+  // Cache-first for Vite content-hashed immutable bundles (/assets/*)
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request)
+          .then((res) => {
+            if (res && res.status === 200 && res.type === 'basic') {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            }
+            return res;
+          })
+          .catch(() => new Response('Asset unavailable offline', { status: 503 }));
+      })
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for other static assets (icons, manifest, etc.)
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) {
         fetch(event.request)
           .then((res) => {
-            if (res && res.status === 200) {
+            if (res && res.status === 200 && res.type === 'basic') {
               caches.open(CACHE_NAME).then((cache) => cache.put(event.request, res));
             }
           })
@@ -71,7 +92,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/index.html'));
+        .catch(() => new Response('Offline', { status: 503 }));
     })
   );
 });

@@ -16,6 +16,7 @@ import {
 } from './bangladeshGeo';
 import type { HospitalMaterials } from './textures';
 import { buildBangladeshVegetation, type VegetationSystem } from './vegetation';
+import { createExteriorWorldMaterials } from './worldMaterials';
 import type { AttachmentType, ColliderBox, EnemyTypeId, GraphicsQuality, LootRarity } from './types';
 
 export interface BrDistrictDef {
@@ -53,6 +54,7 @@ export interface BrWorld {
   monsterSpawns: Array<{ x: number; z: number; type: EnemyTypeId; patrol: Array<[number, number]> }>;
   coverSpots: Array<{ x: number; z: number }>;
   flickerLights: Array<{ light: THREE.PointLight; base: number; phase: number; rate: number }>;
+  setWetness: (wet: boolean) => void;
   updateWorld: (elapsed: number, playerX: number, playerZ: number, viewDist: number) => void;
   dispose: () => void;
   stats: {
@@ -228,9 +230,15 @@ export function buildBattleRoyaleWorld(
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
 
+  // Procedural PBR material library (albedo + bump + roughness maps; zero external 404 assets)
+  const extMats = createExteriorWorldMaterials(quality === 'low');
+
   const terrainMat = track(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
+      bumpMap: extMats.terrainBump,
+      bumpScale: 0.16,
+      roughnessMap: extMats.terrainRoughness,
       roughness: 0.94,
       metalness: 0.02,
     })
@@ -315,24 +323,26 @@ export function buildBattleRoyaleWorld(
 
   onProgress?.(44, 'Constructing 5 Bangladesh river bridges...');
 
-  // === 3. SHARED ARCHITECTURAL PBR MATERIALS ===
-  const concreteMat = track(new THREE.MeshStandardMaterial({ color: 0x62696f, roughness: 0.88, metalness: 0.05 }));
-  const concreteDarkMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.9, metalness: 0.08 }));
-  const steelTrussMat = track(new THREE.MeshStandardMaterial({ color: 0x89949c, roughness: 0.45, metalness: 0.72 }));
-  const roadDeckMat = track(new THREE.MeshStandardMaterial({ color: 0x262a2e, roughness: 0.86, metalness: 0.08 }));
-  const brickWallMat = track(new THREE.MeshStandardMaterial({ color: 0x8b4c39, roughness: 0.92, metalness: 0.03 }));
-  const plasterLightMat = track(new THREE.MeshStandardMaterial({ color: 0xb8ad9a, roughness: 0.9, metalness: 0.02 }));
-  const plasterTealMat = track(new THREE.MeshStandardMaterial({ color: 0x5c7c7a, roughness: 0.88, metalness: 0.02 }));
-  const plasterOchreMat = track(new THREE.MeshStandardMaterial({ color: 0xa6895b, roughness: 0.9, metalness: 0.02 }));
-  const tinBlueMat = track(new THREE.MeshStandardMaterial({ color: 0x385e73, roughness: 0.58, metalness: 0.52 }));
-  const tinRustMat = track(new THREE.MeshStandardMaterial({ color: 0x6b4534, roughness: 0.78, metalness: 0.42 }));
-  const woodMat = track(new THREE.MeshStandardMaterial({ color: 0x5b412d, roughness: 0.92, metalness: 0.02 }));
-  const bambooWallMat = track(new THREE.MeshStandardMaterial({ color: 0x8a7954, roughness: 0.94, metalness: 0.02 }));
-  const containerRed = track(new THREE.MeshStandardMaterial({ color: 0x7a2f2b, roughness: 0.72, metalness: 0.45 }));
-  const containerTeal = track(new THREE.MeshStandardMaterial({ color: 0x21555c, roughness: 0.72, metalness: 0.45 }));
-  const sandbagMat = track(new THREE.MeshStandardMaterial({ color: 0x8d8064, roughness: 0.96, metalness: 0.02 }));
-  const windowGlowMat = track(new THREE.MeshStandardMaterial({ color: 0x23313d, roughness: 0.25, metalness: 0.4 }));
-  const warmLampMat = track(new THREE.MeshStandardMaterial({ color: 0xffe8b5, emissive: 0xffc864, emissiveIntensity: 1.4 }));
+  // === 3. SHARED PROCEDURAL PBR ARCHITECTURAL MATERIALS ===
+  const {
+    concreteMat,
+    concreteDarkMat,
+    steelTrussMat,
+    roadDeckMat,
+    brickWallMat,
+    plasterLightMat,
+    plasterTealMat,
+    plasterOchreMat,
+    tinBlueMat,
+    tinRustMat,
+    woodMat,
+    bambooWallMat,
+    containerRed,
+    containerTeal,
+    sandbagMat,
+    windowGlowMat,
+    warmLampMat,
+  } = extMats;
 
   // === 4. BUILD ALL 5 DETAILED 3D BRIDGES (Walkable via getBridgeDeckHeightAt!) ===
   for (const b of BANGLADESH_BRIDGES) {
@@ -733,8 +743,14 @@ export function buildBattleRoyaleWorld(
     });
   };
 
+  const setWetness = (wet: boolean) => {
+    extMats.setWetness(wet);
+    terrainMat.roughness = wet ? 0.58 : 0.94;
+  };
+
   const dispose = () => {
     vegetation.dispose();
+    extMats.dispose();
     disposables.forEach((d) => d.dispose());
   };
 
@@ -752,6 +768,7 @@ export function buildBattleRoyaleWorld(
     monsterSpawns,
     coverSpots,
     flickerLights,
+    setWetness,
     updateWorld,
     dispose,
     stats: {
