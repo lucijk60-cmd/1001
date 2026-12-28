@@ -103,9 +103,9 @@ export const WEAPON_CATALOG: Record<string, WeaponDef> = {
     shortName: 'RAVEN-50',
     category: 'sniper',
     rarity: 'epic',
-    damage: 98,
-    headshotMult: 2.25,
-    antiGhostMult: 1.4,
+    damage: 88,
+    headshotMult: 1.95,
+    antiGhostMult: 1.35,
     fireRate: 0.85,
     reloadTime: 2.5,
     magSize: 6,
@@ -250,9 +250,9 @@ export const ATTACHMENT_DEFS: Record<
   { name: string; short: string; description: string; color: string }
 > = {
   scope: {
-    name: 'Thermal Optic Scope',
+    name: 'Tactical Optic Scope',
     short: 'Scope',
-    description: 'Tighter ADS zoom and -25% aimed bullet spread.',
+    description: 'Weapon-matched optical zoom (Red Dot / Holo / 2x / 4x / 8x) and -25% aimed spread.',
     color: '#93c5fd',
   },
   silencer: {
@@ -324,4 +324,67 @@ export function getEffectiveAntiGhostMult(
   attachments: AttachmentType[]
 ): number {
   return weapon.antiGhostMult * (attachments.includes('supernatural_ammo') ? 1.6 : 1.0);
+}
+
+export type OpticType = 'none' | 'red_dot' | 'holo' | '2x' | '4x' | '8x';
+
+export interface OpticSpec {
+  id: OpticType;
+  label: string;
+  fov: number;
+  adsSensMult: number;
+  hasReticleOverlay: boolean;
+}
+
+export const MAX_ORDINARY_FIREARM_HIT_ON_PLAYER = 190;
+
+export function getOpticForWeapon(
+  weapon: WeaponDef | null | undefined,
+  attachments: AttachmentType[]
+): OpticSpec {
+  if (!weapon || weapon.category === 'melee' || weapon.category === 'explosive') {
+    return { id: 'none', label: 'Iron Sight', fov: 62, adsSensMult: 1.0, hasReticleOverlay: false };
+  }
+  const hasScope = attachments.includes('scope');
+  if (!hasScope) {
+    return {
+      id: 'none',
+      label: 'Iron Sight',
+      fov: weapon.category === 'sniper' ? 46 : 54,
+      adsSensMult: 0.9,
+      hasReticleOverlay: false,
+    };
+  }
+  switch (weapon.category) {
+    case 'sniper':
+      return { id: '8x', label: '8x Scope', fov: 13, adsSensMult: 0.35, hasReticleOverlay: true };
+    case 'anti_ghost':
+      return { id: '4x', label: '4x Optic', fov: 24, adsSensMult: 0.5, hasReticleOverlay: true };
+    case 'ar':
+      if (weapon.id === 'nightfall_ar') {
+        return { id: '4x', label: '4x Optic', fov: 24, adsSensMult: 0.5, hasReticleOverlay: true };
+      }
+      return { id: '2x', label: '2x Optic', fov: 34, adsSensMult: 0.65, hasReticleOverlay: true };
+    case 'heavy':
+      return { id: '2x', label: '2x Optic', fov: 34, adsSensMult: 0.65, hasReticleOverlay: true };
+    case 'smg':
+      return { id: 'holo', label: 'Holo Sight', fov: 42, adsSensMult: 0.78, hasReticleOverlay: true };
+    case 'shotgun':
+    case 'pistol':
+    default:
+      return { id: 'red_dot', label: 'Red Dot', fov: 46, adsSensMult: 0.85, hasReticleOverlay: true };
+  }
+}
+
+export function getDistanceFalloff(weapon: WeaponDef, dist: number): number {
+  if (weapon.category === 'melee' || weapon.range <= 0) return 1.0;
+  const ratio = Math.min(1, Math.max(0, dist / weapon.range));
+  if (weapon.category === 'shotgun') {
+    if (ratio <= 0.35) return 1.0;
+    const t = (ratio - 0.35) / 0.65;
+    return 1.0 - t * 0.65; // tapers to 0.35 at max range
+  }
+  if (ratio <= 0.45) return 1.0;
+  const t = (ratio - 0.45) / 0.55;
+  return 1.0 - t * 0.45; // tapers to 0.55 at max range
 }

@@ -118,9 +118,13 @@ export default function App() {
   const [hospHud, setHospHud] = useState<LiveHudSnapshot | null>(null);
   const [brSummary, setBrSummary] = useState<BrMatchSummary | null>(null);
   const [hospSummary, setHospSummary] = useState<RunSummary | null>(null);
+  const [eliminatedBanner, setEliminatedBanner] = useState<BrMatchSummary | null>(null);
+  const eliminatedTimerRef = useRef<number | null>(null);
   const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('disconnected');
   const [onlineCount, setOnlineCount] = useState<number>(0);
   const [localPlayerId, setLocalPlayerId] = useState<string | null>(null);
+  const localPlayerIdRef = useRef<string | null>(null);
+  localPlayerIdRef.current = localPlayerId;
   const [squadRoom, setSquadRoom] = useState<SquadRoomSnapshot | null>(null);
   const squadRoomRef = useRef<SquadRoomSnapshot | null>(null);
   squadRoomRef.current = squadRoom;
@@ -478,6 +482,24 @@ export default function App() {
         }
       } else if (msg.type === 'combat:fire' && msg.shooterId !== myId) {
         eng.spawnRemoteTracer(msg.origin, msg.dir);
+      } else if (msg.type === 'combat:hit' && msg.targetId !== myId) {
+        eng.syncRemotePlayer({
+          playerId: msg.targetId,
+          hp: msg.hpAfter,
+          alive: msg.hpAfter > 0 || Boolean(msg.downed),
+        });
+      } else if (msg.type === 'combat:elim' && msg.victimId !== myId) {
+        eng.syncRemotePlayer({
+          playerId: msg.victimId,
+          hp: 0,
+          alive: false,
+        });
+      } else if (msg.type === 'squad:revive' && msg.targetId !== myId) {
+        eng.syncRemotePlayer({
+          playerId: msg.targetId,
+          hp: msg.hpAfter,
+          alive: true,
+        });
       }
     });
     client.connect();
@@ -535,11 +557,8 @@ export default function App() {
           saveRef.current = settled.save;
           setSave(settled.save);
           engine.syncSave(settled.save);
-          setBrSummary(settled.summary);
           setHospSummary(null);
           setModal(null);
-          setScreen('summary');
-          engine.setScreen('summary');
           mpClientRef.current?.send({ type: 'queue:leave' });
           engine.clearRemotePlayers();
           const chName = CHARACTER_MAP[saveRef.current.selectedCharacter]?.name ?? 'Survivor';
@@ -556,6 +575,29 @@ export default function App() {
             victory: stats.victory,
             isOfflineBots: stats.isOfflineBots,
           });
+          if (eliminatedTimerRef.current !== null) {
+            window.clearTimeout(eliminatedTimerRef.current);
+            eliminatedTimerRef.current = null;
+          }
+          if (!stats.victory) {
+            setBrSummary(null);
+            setEliminatedBanner(settled.summary);
+            eliminatedTimerRef.current = window.setTimeout(() => {
+              eliminatedTimerRef.current = null;
+              setEliminatedBanner(null);
+              setSquadRoom(null);
+              setChatMessages([]);
+              stopVoiceChat();
+              brEngineRef.current?.syncSquadLobbyMembers([], localPlayerIdRef.current);
+              setScreen('menu');
+              brEngineRef.current?.setScreen('menu');
+            }, 2500);
+          } else {
+            setEliminatedBanner(null);
+            setBrSummary(settled.summary);
+            setScreen('summary');
+            engine.setScreen('summary');
+          }
         },
         onPauseRequested: () => {
           if (modalRef.current) {
@@ -593,6 +635,10 @@ export default function App() {
       });
       brEngineRef.current = engine;
       return () => {
+        if (eliminatedTimerRef.current !== null) {
+          window.clearTimeout(eliminatedTimerRef.current);
+          eliminatedTimerRef.current = null;
+        }
         engine.dispose();
         brEngineRef.current = null;
       };
@@ -741,12 +787,24 @@ export default function App() {
         setModal(null);
         setScreen('summary');
         engine.setScreen('summary');
-        void settleExtractionOnServer({
-          runId,
-          outcome,
-          diamondCollected: stats.diamondCollected,
-          diamondValue: stats.diamondRunValue,
-          ghostCoresEarned: stats.ghostCoresEarned,
+        void settleExtractionOnServer(
+          {
+            runId,
+            outcome,
+            diamondCollected: stats.diamondCollected,
+            diamondValue: stats.diamondRunValue,
+            ghostCoresEarned: stats.ghostCoresEarned,
+          },
+          authSession?.token
+        ).then((receipt) => {
+          if (receipt?.ok && receipt.wallet) {
+            const curSave = saveRef.current;
+            commitSave({
+              ...curSave,
+              diamondWallet: receipt.wallet.diamonds,
+              ghostCores: receipt.wallet.ghostCores,
+            });
+          }
         });
       },
     });
@@ -846,6 +904,11 @@ export default function App() {
   };
 
   const handleReturnToLobby = () => {
+    if (eliminatedTimerRef.current !== null) {
+      window.clearTimeout(eliminatedTimerRef.current);
+      eliminatedTimerRef.current = null;
+    }
+    setEliminatedBanner(null);
     setModal(null);
     setBrSummary(null);
     setHospSummary(null);
@@ -1233,6 +1296,7 @@ export default function App() {
           onOpenMap={() => handleOpenModal('map')}
           onGhostSense={() => brEngineRef.current?.triggerSkill()}
           onFireChange={(f) => brEngineRef.current?.setFiring(f)}
+          onAimChange={(active) => brEngineRef.current?.setAiming(active)}
           onToggleAim={() => brEngineRef.current?.toggleAim()}
           onReload={() => brEngineRef.current?.triggerReload()}
           onSwitchWeapon={() => brEngineRef.current?.switchSlot()}
@@ -1401,14 +1465,27 @@ export default function App() {
       {modal === 'shop' && (
         <ShopModal
           save={save}
+          authSession={authSession}
+          onRequestSignIn={() => handleOpenModal('account')}
           onClose={handleCloseModal}
-          onPurchaseSettled={({ item, newBalance, currency }: { item: ShopCatalogItem; newBalance: number; currency: 'ghost_cores' | 'diamonds' }) => {
+          onPurchaseSettled={({ item, newBalance, currency, wallet, ownedTitles, inventory }) => {
             const cur = saveRef.current;
-            const nextWallet = currency === 'diamonds'
-              ? { diamondWallet: newBalance }
-              : { ghostCores: newBalance };
-            let nextSave = { ...cur, ...nextWallet };
-            if (item.rewardKind === 'item') {
+            let nextSave: SaveData = {
+              ...cur,
+              diamondWallet: wallet ? wallet.diamonds : currency === 'diamonds' ? newBalance : cur.diamondWallet,
+              ghostCores: wallet ? wallet.ghostCores : currency === 'ghost_cores' ? newBalance : cur.ghostCores,
+            };
+            if (inventory) {
+              nextSave = {
+                ...nextSave,
+                inventory: {
+                  ...nextSave.inventory,
+                  medkit: inventory.medkit ?? nextSave.inventory.medkit,
+                  battery: inventory.battery ?? nextSave.inventory.battery,
+                  ghost_salt: inventory.ghost_salt ?? nextSave.inventory.ghost_salt,
+                },
+              };
+            } else if (item.rewardKind === 'item') {
               const key = item.rewardValue as 'medkit' | 'battery' | 'ghost_salt';
               nextSave = {
                 ...nextSave,
@@ -1417,14 +1494,15 @@ export default function App() {
                   [key]: (nextSave.inventory[key] ?? 0) + (item.rewardQty ?? 1),
                 },
               };
-            } else if (item.rewardKind === 'dye') {
+            }
+            if (item.rewardKind === 'dye') {
               nextSave = {
                 ...nextSave,
                 outfit: { ...nextSave.outfit, dyeColor: item.rewardValue },
               };
               brEngineRef.current?.setOutfit(nextSave.outfit);
             } else if (item.rewardKind === 'title' && nextSave.freeFireMeta) {
-              const unlocked = new Set(nextSave.freeFireMeta.unlockedTitles);
+              const unlocked = new Set([...nextSave.freeFireMeta.unlockedTitles, ...(ownedTitles ?? [])]);
               unlocked.add(item.rewardValue);
               nextSave = {
                 ...nextSave,
@@ -1459,6 +1537,34 @@ export default function App() {
             setAuthSession(next);
             if (next?.user?.username) {
               handlePlayerNameChange(next.user.username);
+            }
+            if (next?.user?.wallet) {
+              const cur = saveRef.current;
+              commitSave({
+                ...cur,
+                diamondWallet: next.user.wallet.diamonds,
+                ghostCores: next.user.wallet.ghostCores,
+                ...(next.user.inventory
+                  ? {
+                      inventory: {
+                        ...cur.inventory,
+                        medkit: next.user.inventory.medkit ?? cur.inventory.medkit,
+                        battery: next.user.inventory.battery ?? cur.inventory.battery,
+                        ghost_salt: next.user.inventory.ghost_salt ?? cur.inventory.ghost_salt,
+                      },
+                    }
+                  : {}),
+                ...(next.user.ownedTitles && cur.freeFireMeta
+                  ? {
+                      freeFireMeta: {
+                        ...cur.freeFireMeta,
+                        unlockedTitles: Array.from(
+                          new Set([...cur.freeFireMeta.unlockedTitles, ...next.user.ownedTitles])
+                        ),
+                      },
+                    }
+                  : {}),
+              });
             }
           }}
         />
@@ -1584,6 +1690,53 @@ export default function App() {
           }}
           onSelectTitle={(title) => commitSave(setActivePlayerTitle(saveRef.current, title))}
         />
+      )}
+
+      {/* ==================== ELIMINATED AUTO-RETURN OVERLAY (~2.5s) ==================== */}
+      {eliminatedBanner && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06070a]/78 px-4 text-center"
+        >
+          <div className="w-full max-w-md border border-[#9b2121]/75 bg-[#0b0e13]/96 px-6 py-7">
+            <div className="font-mono-num text-[11px] font-semibold tracking-[0.26em] text-[#d63c3c] uppercase">
+              Rank #{eliminatedBanner.placement} / {eliminatedBanner.totalPlayers}
+            </div>
+            <h2 className="mt-1 font-display text-4xl font-bold tracking-[0.14em] text-[#eceef2] uppercase">
+              Eliminated
+            </h2>
+            {eliminatedBanner.causeOfDeath && (
+              <p className="mt-2 text-xs text-[#9aa3b2]">
+                Fallen to <span className="font-semibold text-[#eceef2]">{eliminatedBanner.causeOfDeath}</span>
+              </p>
+            )}
+            <div className="mt-5 grid grid-cols-3 gap-2 border-y border-white/10 py-3 font-mono-num text-xs">
+              <div>
+                <div className="text-[10px] text-[#7c8798] uppercase">Kills</div>
+                <div className="mt-0.5 text-base font-bold text-[#eceef2]">{eliminatedBanner.playerKills}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#7c8798] uppercase">XP</div>
+                <div className="mt-0.5 text-base font-bold text-[#eceef2]">+{eliminatedBanner.xpEarned}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#7c8798] uppercase">Cores</div>
+                <div className="mt-0.5 text-base font-bold text-[#eceef2]">+{eliminatedBanner.ghostCoresEarned}</div>
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-between text-[11px] text-[#9aa3b2]">
+              <span>Returning to Lobby…</span>
+              <button
+                type="button"
+                onClick={handleReturnToLobby}
+                className="border border-white/20 bg-[#141922] px-3 py-1 font-semibold text-[#eceef2] hover:border-[#b82929]"
+              >
+                Skip
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ==================== SUMMARIES ==================== */}

@@ -46,7 +46,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetSave,
 }) => {
   const { settings } = save;
-  const [tab, setTab] = useState<SettingsTab>('controls');
+  const isBn = settings.language === 'bn';
+  const [tab, setTab] = useState<SettingsTab>('general');
   const [nameDraft, setNameDraft] = useState(save.playerName);
   const [confirmReset, setConfirmReset] = useState(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -117,7 +118,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Settings
             </h2>
             <p className="text-[10px] text-[#7c8798]">
-              Changes save automatically to your device profile.
+              {isBn
+                ? 'সব পরিবর্তন স্বয়ংক্রিয়ভাবে আপনার ডিভাইসে সংরক্ষিত হয়।'
+                : 'Changes save automatically to your device profile.'}
             </p>
           </div>
           <button
@@ -158,27 +161,84 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'general' && (
               <>
                 <div className="space-y-2 border border-white/10 bg-[#0d1118] p-3.5">
-                  <div className="text-xs font-medium text-[#e2e8f0]">Survivor Display Name</div>
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-medium text-[#e2e8f0]">Survivor Display Name</div>
+                    <span className="text-[10px] text-[#7c8798]">খেলোয়াড়ের নাম</span>
+                  </div>
                   <div className="flex gap-2">
                     <input
                       type="text"
                       value={nameDraft}
                       maxLength={24}
                       onChange={(e) => setNameDraft(e.target.value)}
-                      className="h-9 flex-1 border border-white/20 bg-[#07090d] px-3 text-xs text-white focus:border-[#d4a437] focus:outline-none"
+                      className="h-9 flex-1 border border-white/18 bg-[#07090d] px-3 text-xs text-[#eceef2] focus:border-[#b82929] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => onChangePlayerName(nameDraft)}
-                      className="h-9 border border-[#d4a437]/50 bg-[#1a1409] px-4 text-xs font-semibold text-[#f3cf70] hover:border-[#f0c75e]"
+                      className="h-9 border border-[#b82929]/65 bg-[#1b1214] px-4 text-xs font-semibold text-[#eceef2] hover:border-[#d63c3c]"
                     >
                       Save
                     </button>
                   </div>
                 </div>
 
+                <div className="border border-white/12 bg-[#0d1118] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-[#eceef2]">Quick Presets · দ্রুত সেটআপ</div>
+                      <div className="text-[10px] text-[#7c8798]">
+                        {isBn
+                          ? 'মোবাইলে মসৃণ খেলার জন্য অথবা ব্যাটারি সাশ্রয়ের জন্য এক ট্যাপে সেট করুন।'
+                          : 'Apply tuned settings for Android phones or extended battery life.'}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeSettings({
+                            graphicsQuality: 'medium',
+                            fpsCap: 45,
+                            shadowQuality: 'low',
+                            textureQuality: 'medium',
+                            antiAliasing: false,
+                            renderResolution: 0.85,
+                            autoPickup: true,
+                            aimAssist: true,
+                            quickInteract: true,
+                            touchMode: 'auto',
+                          })
+                        }
+                        className="h-8 border border-[#b82929]/75 bg-[#1b1214] px-3 text-[11px] font-semibold text-[#eceef2] hover:border-[#d63c3c]"
+                      >
+                        Mobile Recommended
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeSettings({
+                            graphicsQuality: 'low',
+                            fpsCap: 30,
+                            shadowQuality: 'off',
+                            textureQuality: 'low',
+                            antiAliasing: false,
+                            renderResolution: 0.7,
+                          })
+                        }
+                        className="h-8 border border-white/18 bg-[#141922] px-3 text-[11px] font-medium text-[#cbd5e1] hover:border-white/40 hover:text-white"
+                      >
+                        Battery Saver
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 <div>
-                  <div className="text-xs font-medium text-[#cbd5e1]">Language</div>
+                  <div className="flex items-center justify-between text-xs font-medium text-[#cbd5e1]">
+                    <span>Language</span>
+                    <span className="text-[10px] text-[#7c8798]">ভাষা</span>
+                  </div>
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {([
                       ['en', 'English'],
@@ -190,7 +250,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => onChangeSettings({ language: lang })}
                         className={`h-9 border text-xs font-medium ${
                           settings.language === lang
-                            ? 'border-[#d4a437]/60 bg-[#1a150b] text-[#f3cf70]'
+                            ? 'border-[#b82929]/75 bg-[#1b1214] text-[#eceef2]'
                             : 'border-white/12 bg-[#0d1118] text-[#94a3b8] hover:text-white'
                         }`}
                       >
@@ -202,14 +262,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {renderToggle(
                   'Squad & Match Notifications',
-                  'Show in-lobby invites and extraction alerts.',
+                  isBn ? 'ইনভাইট ও ম্যাচ সতর্কবার্তা দেখাবে।' : 'Show in-lobby invites and extraction alerts.',
                   settings.notificationsEnabled,
                   () => onChangeSettings({ notificationsEnabled: !settings.notificationsEnabled })
                 )}
 
                 {renderToggle(
                   'Online Presence Privacy',
-                  'Allow squad rooms to display your active status.',
+                  isBn ? 'অন্য খেলোয়াড়রা আপনার অনলাইন অবস্থা দেখতে পারবে।' : 'Allow squad rooms to display your active status.',
                   settings.privacyOnlineVisible,
                   () => onChangeSettings({ privacyOnlineVisible: !settings.privacyOnlineVisible })
                 )}
@@ -220,7 +280,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={install}
-                        className="flex h-10 w-full items-center justify-center gap-2 border border-white/25 bg-[#161c24] font-semibold text-white hover:border-[#d4a437]"
+                        className="flex h-10 w-full items-center justify-center gap-2 border border-white/22 bg-[#141922] font-semibold text-[#eceef2] hover:border-[#b82929]"
                       >
                         <Download className="h-4 w-4" /> Install App (Auto Landscape)
                       </button>
@@ -275,7 +335,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'graphics' && (
               <>
                 <div>
-                  <div className="text-xs font-medium text-[#cbd5e1]">Graphics Quality</div>
+                  <div className="flex items-center justify-between text-xs font-medium text-[#cbd5e1]">
+                    <span>Graphics Quality</span>
+                    <span className="text-[10px] text-[#7c8798]">গ্রাফিক্স মান</span>
+                  </div>
                   <div className="mt-2 grid grid-cols-4 gap-2">
                     {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((q) => (
                       <button
@@ -284,7 +347,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => onChangeSettings({ graphicsQuality: q })}
                         className={`h-9 border text-xs font-semibold capitalize ${
                           settings.graphicsQuality === q
-                            ? 'border-[#d4a437]/65 bg-[#1a150b] text-[#f3cf70]'
+                            ? 'border-[#b82929]/75 bg-[#1b1214] text-[#eceef2]'
                             : 'border-white/12 bg-[#0d1118] text-[#94a3b8] hover:text-white'
                         }`}
                       >
@@ -392,7 +455,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => onChangeSettings({ dayNightMode: mode })}
                         className={`h-9 border text-xs font-medium ${
                           settings.dayNightMode === mode
-                            ? 'border-[#d4a437]/60 bg-[#1a150b] text-[#f3cf70]'
+                            ? 'border-[#b82929]/75 bg-[#1b1214] text-[#eceef2]'
                             : 'border-white/12 bg-[#0d1118] text-[#94a3b8] hover:text-white'
                         }`}
                       >
@@ -407,19 +470,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* ==================== CONTROLS ==================== */}
             {tab === 'controls' && (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 border border-[#d4a437]/45 bg-[#161209] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border border-white/14 bg-[#12161e] p-4">
                   <div>
-                    <div className="font-display text-sm font-bold uppercase tracking-wider text-[#f3cf70]">
+                    <div className="font-display text-sm font-bold uppercase tracking-wider text-[#eceef2]">
                       Custom HUD Editor
                     </div>
-                    <p className="mt-0.5 text-[11px] text-[#cbd5e1]">
-                      Drag, resize, change opacity, hide/show buttons, and save up to 3 custom Free Fire-style layouts.
+                    <p className="mt-0.5 text-[11px] text-[#9aa3b2]">
+                      {isBn
+                        ? 'বাটন ড্র্যাগ, বড়-ছোট, স্বচ্ছতা এবং ৩টি কাস্টম লেআউট সেভ করুন।'
+                        : 'Drag, resize, change opacity, hide/show buttons, and save up to 3 custom layouts.'}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={onOpenCustomHud}
-                    className="h-10 bg-[#b52828] px-5 font-display text-xs font-bold uppercase tracking-widest text-white hover:bg-[#992020]"
+                    className="h-10 bg-[#9b2121] px-5 font-display text-xs font-bold uppercase tracking-widest text-[#eceef2] hover:bg-[#b82929]"
                   >
                     Open Custom HUD
                   </button>

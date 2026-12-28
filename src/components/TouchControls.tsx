@@ -48,6 +48,7 @@ interface TouchControlsProps {
   grenades?: number;
   medkits?: number;
   onFireChange?: (firing: boolean) => void;
+  onAimChange?: (aiming: boolean) => void;
   onToggleAim?: () => void;
   onReload?: () => void;
   onSwitchWeapon?: () => void;
@@ -82,6 +83,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   grenades = 0,
   medkits = 0,
   onFireChange,
+  onAimChange,
   onToggleAim,
   onReload,
   onSwitchWeapon,
@@ -296,7 +298,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         </button>
       )}
 
-      {/* Aim / ADS */}
+      {/* Aim / ADS (supports hold-and-release via pointer capture) */}
       {isShown(controls.aim) && (
         <button
           type="button"
@@ -304,12 +306,26 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           style={placeStyle(controls.aim)}
           onPointerDown={(e) => {
             e.stopPropagation();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore if capture unsupported
+            }
             tapHaptic(8);
-            onToggleAim?.();
+            if (onAimChange) onAimChange(true);
+            else onToggleAim?.();
           }}
-          className={`pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            if (onAimChange) onAimChange(false);
+          }}
+          onPointerCancel={(e) => {
+            e.stopPropagation();
+            if (onAimChange) onAimChange(false);
+          }}
+          className={`pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border touch-none transition-colors ${
             aiming
-              ? 'border-amber-300 bg-amber-900/75 text-amber-100'
+              ? 'border-[#d63c3c] bg-[#2a0f10]/90 text-[#eceef2]'
               : 'border-white/30 bg-black/58 text-white'
           }`}
         >

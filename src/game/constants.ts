@@ -43,7 +43,7 @@ export const UPGRADE_DEFS: Array<{
     description: 'Increases maximum durability against supernatural strikes and psychological trauma.',
     baseCost: 35,
     costStep: 30,
-    perLevelStat: (lvl) => `${100 + lvl * 22} HP`,
+    perLevelStat: (lvl) => `${200 + lvl * 20} HP`,
   },
   {
     key: 'stamina',

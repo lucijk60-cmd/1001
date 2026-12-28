@@ -497,6 +497,9 @@ export interface BrHudSnapshot {
   streakBanner?: { text: string; sub: string; color: string; ttl: number } | null;
   recentElims?: number;
   flashlightOn?: boolean;
+  // Optical ADS telemetry
+  activeOptic?: 'none' | 'red_dot' | 'holo' | '2x' | '4x' | '8x';
+  opticLabel?: string;
 }
 
 export interface LiveHudSnapshot {

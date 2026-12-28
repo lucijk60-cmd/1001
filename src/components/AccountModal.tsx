@@ -4,21 +4,26 @@ import { HorrorButton, HorrorModalShell, HorrorStatusBanner } from './ui/HorrorU
 
 export interface AuthUserSession {
   token: string;
-  user: { id: string; username: string };
+  user: {
+    id: string;
+    username: string;
+    wallet?: { diamonds: number; ghostCores: number };
+    ownedTitles?: string[];
+    ownedDyes?: string[];
+    inventory?: Record<string, number>;
+  };
 }
 
-const AUTH_STORAGE_KEY = 'dlb_auth_session_v1';
+const LEGACY_AUTH_STORAGE_KEY = 'dlb_auth_session_v1';
 
+// Bearer tokens stay strictly in JS memory (never stored in localStorage/sessionStorage).
 export function loadStoredAuth(): AuthUserSession | null {
   try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthUserSession;
-    if (parsed && typeof parsed.token === 'string' && parsed.user?.username) return parsed;
-    return null;
+    localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
   } catch {
-    return null;
+    // Ignore storage access errors in restricted contexts
   }
+  return null;
 }
 
 interface AccountModalProps {
@@ -62,14 +67,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       const data = (await res.json()) as {
         ok: boolean;
         token?: string;
-        user?: { id: string; username: string };
+        user?: AuthUserSession['user'];
         error?: string;
       };
       if (!res.ok || !data.ok || !data.token || !data.user) {
         setError(data.error || 'Authentication failed.');
       } else {
         const next: AuthUserSession = { token: data.token, user: data.user };
-        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
         onAuthChange(next);
         setPassword('');
         setNotice(mode === 'register' ? `Account created for ${data.user.username}.` : `Signed in as ${data.user.username}.`);
@@ -88,7 +92,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         headers: { Authorization: `Bearer ${session.token}` },
       }).catch(() => {});
     }
-    localStorage.removeItem(AUTH_STORAGE_KEY);
+    try {
+      localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
     onAuthChange(null);
     setNotice('Signed out cleanly.');
   };
@@ -173,7 +181,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </HorrorButton>
             </form>
             <p className="text-[10px] leading-relaxed text-[#687385]">
-              Accounts are hashed server-side with random salt + scrypt and stored locally on the game server.
+              Accounts use salted scrypt hashing on the server. Session tokens stay in memory only and expire after 24 hours.
             </p>
           </>
         )}

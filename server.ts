@@ -64,9 +64,70 @@ const MAX_RTC_SIGNALS_PER_SECOND = 15;
 const MAX_RTC_SIGNAL_BYTES = 8192;
 const MIN_FIRE_INTERVAL_MS = 70;
 
+const MAX_GRENADES_PER_PLAYER = 6;
+const RECONNECT_GRACE_MS = 15_000;
+const AUTH_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_ORDINARY_FIREARM_HIT = 190;
+const LOOT_PICKUP_MAX_DIST = 12;
+const REVIVE_MAX_DIST = 6;
+const GRENADE_BLAST_RADIUS = 6.5;
+
+interface ServerWeaponSpec {
+  id: string;
+  damage: number;
+  headshotMult: number;
+  range: number;
+  reloadMs: number;
+  minFireIntervalMs: number;
+  pellets: number;
+  minFalloff: number;
+}
+
+const SERVER_WEAPON_SPECS: Record<string, ServerWeaponSpec> = {
+  ash_carbine: { id: 'ash_carbine', damage: 26, headshotMult: 1.75, range: 72, reloadMs: 1900, minFireIntervalMs: 110, pellets: 1, minFalloff: 0.55 },
+  nightfall_ar: { id: 'nightfall_ar', damage: 32, headshotMult: 1.85, range: 82, reloadMs: 1650, minFireIntervalMs: 95, pellets: 1, minFalloff: 0.58 },
+  viper_smg: { id: 'viper_smg', damage: 19, headshotMult: 1.55, range: 42, reloadMs: 1350, minFireIntervalMs: 70, pellets: 1, minFalloff: 0.48 },
+  grim_shotty: { id: 'grim_shotty', damage: 16, headshotMult: 1.45, range: 24, reloadMs: 2300, minFireIntervalMs: 650, pellets: 7, minFalloff: 0.35 },
+  raven_sniper: { id: 'raven_sniper', damage: 88, headshotMult: 1.95, range: 145, reloadMs: 2500, minFireIntervalMs: 950, pellets: 1, minFalloff: 0.85 },
+  ward_pistol: { id: 'ward_pistol', damage: 22, headshotMult: 1.75, range: 40, reloadMs: 1150, minFireIntervalMs: 180, pellets: 1, minFalloff: 0.5 },
+  exorcist_coil: { id: 'exorcist_coil', damage: 44, headshotMult: 1.9, range: 86, reloadMs: 2100, minFireIntervalMs: 145, pellets: 1, minFalloff: 0.65 },
+  spectral_minigun: { id: 'spectral_minigun', damage: 29, headshotMult: 1.6, range: 70, reloadMs: 3100, minFireIntervalMs: 80, pellets: 1, minFalloff: 0.55 },
+  ritual_blade: { id: 'ritual_blade', damage: 62, headshotMult: 1.25, range: 4.2, reloadMs: 150, minFireIntervalMs: 420, pellets: 1, minFalloff: 1.0 },
+  frag_grenade: { id: 'frag_grenade', damage: 110, headshotMult: 1.0, range: 32, reloadMs: 400, minFireIntervalMs: 1000, pellets: 1, minFalloff: 0.2 },
+};
+
+function computeAuthoritativeHitDamage(weaponId: string, dist: number, headshot: boolean): number {
+  const spec = SERVER_WEAPON_SPECS[weaponId] ?? SERVER_WEAPON_SPECS.ash_carbine;
+  if (dist > spec.range * 1.15) return 0;
+  const falloffRatio = Math.max(0, Math.min(1, (dist - spec.range * 0.35) / Math.max(1, spec.range * 0.8)));
+  const falloff = 1 - falloffRatio * (1 - spec.minFalloff);
+  const rawMax =
+    spec.pellets > 1
+      ? spec.damage * spec.pellets * (headshot ? spec.headshotMult : 1) * Math.max(0.35, 1 - dist / Math.max(1, spec.range))
+      : spec.damage * (headshot ? spec.headshotMult : 1) * falloff;
+  return Math.max(1, Math.min(MAX_ORDINARY_FIREARM_HIT, Math.round(rawMax)));
+}
+
+interface RoomLootItem {
+  id: string;
+  kind: 'medkit' | 'armor' | 'grenade' | 'ghost_core' | 'diamond';
+  x: number;
+  y: number;
+  z: number;
+  value: number;
+  pickedUpBy: string | null;
+}
+
+interface DisconnectedSlot {
+  player: PlayerState;
+  expiresAtMs: number;
+  timer: NodeJS.Timeout;
+}
+
 interface PlayerState {
   playerId: string;
   playerName: string;
+  isHuman: boolean;
   teamId: number;
   slotIndex: number;
   ready: boolean;
@@ -78,6 +139,7 @@ interface PlayerState {
   hp: number;
   maxHp: number;
   armor: number;
+  grenades: number;
   weaponId: string;
   alive: boolean;
   downed: boolean;
@@ -85,23 +147,32 @@ interface PlayerState {
   sprint: boolean;
   ads: boolean;
   kills: number;
+  damageDealt: number;
+  ghostCoresRun: number;
+  reconnectToken: string;
   lastSeenMs: number;
 }
 
 interface RoomState {
   roomId: string;
   roomCode: string;
+  matchId: string;
   mode: string;
   hostId: string;
   isSquadRoom: boolean;
   maxPlayers: number;
   inMatch: boolean;
+  initialMatchPlayers: number;
   seed: number;
   diamondRoom: string;
   diamondValue: number;
+  diamondHolderId: string | null;
   createdAtMs: number;
   players: Map<string, PlayerState>;
   sockets: Map<string, WebSocket>;
+  disconnectedSlots: Map<string, DisconnectedSlot>;
+  loot: Map<string, RoomLootItem>;
+  grenadeTimers: Set<NodeJS.Timeout>;
   dirtyPlayers: Set<string>;
   zone: {
     phase: number;
@@ -137,6 +208,8 @@ interface ClientSession {
   rtcWindowStart: number;
   rtcCount: number;
   lastFireMs: number;
+  lastReloadMs: number;
+  lastGrenadeMs: number;
 }
 
 const rooms = new Map<string, RoomState>();
@@ -144,6 +217,7 @@ const roomsByCode = new Map<string, string>();
 const wsCountByIp = new Map<string, number>();
 const settledMatchIds = new Set<string>();
 const settledExtractionRunIds = new Set<string>();
+const settledPurchaseIds = new Set<string>();
 const MAX_SETTLED_IDS = 500;
 const lbRateLimits = new Map<string, { windowStart: number; count: number }>();
 const LB_MAX_PER_MINUTE = 6;
@@ -274,7 +348,7 @@ function loadSettlements(): void {
     if (!SETTLEMENTS_PATH.startsWith(DATA_DIR + path.sep)) return;
     if (!fs.existsSync(SETTLEMENTS_PATH)) return;
     const raw = fs.readFileSync(SETTLEMENTS_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as { matchIds?: unknown; runIds?: unknown };
+    const parsed = JSON.parse(raw) as { matchIds?: unknown; runIds?: unknown; purchaseIds?: unknown };
     if (Array.isArray(parsed.matchIds)) {
       for (const id of parsed.matchIds.slice(-MAX_SETTLED_IDS)) {
         if (typeof id === 'string') {
@@ -288,6 +362,14 @@ function loadSettlements(): void {
         if (typeof id === 'string') {
           const clean = sanitizeId(id, 64);
           if (clean) settledExtractionRunIds.add(clean);
+        }
+      }
+    }
+    if (Array.isArray(parsed.purchaseIds)) {
+      for (const id of parsed.purchaseIds.slice(-MAX_SETTLED_IDS)) {
+        if (typeof id === 'string') {
+          const clean = sanitizeId(id, 64);
+          if (clean) settledPurchaseIds.add(clean);
         }
       }
     }
@@ -306,6 +388,7 @@ function saveSettlements(): void {
   const payload = JSON.stringify({
     matchIds: Array.from(settledMatchIds).slice(-MAX_SETTLED_IDS),
     runIds: Array.from(settledExtractionRunIds).slice(-MAX_SETTLED_IDS),
+    purchaseIds: Array.from(settledPurchaseIds).slice(-MAX_SETTLED_IDS),
   });
   const tmp = `${SETTLEMENTS_PATH}.tmp`;
   void fs.promises
@@ -390,6 +473,102 @@ function broadcastRoomUpdate(room: RoomState): void {
   });
 }
 
+function spawnRoomLoot(room: RoomState): RoomLootItem[] {
+  room.loot.clear();
+  room.diamondHolderId = null;
+  const items: RoomLootItem[] = [
+    // Mandatory single Diamond per match/run
+    {
+      id: `diamond_${room.seed}`,
+      kind: 'diamond',
+      x: ((room.seed % 37) - 18) * 1.4,
+      y: 1.0,
+      z: (((room.seed >> 3) % 37) - 18) * 1.4,
+      value: room.diamondValue,
+      pickedUpBy: null,
+    },
+    { id: `med_${room.seed}_1`, kind: 'medkit', x: -8, y: 0.8, z: 6, value: 45, pickedUpBy: null },
+    { id: `med_${room.seed}_2`, kind: 'medkit', x: 10, y: 0.8, z: -5, value: 45, pickedUpBy: null },
+    { id: `arm_${room.seed}_1`, kind: 'armor', x: 4, y: 0.8, z: 12, value: 35, pickedUpBy: null },
+    { id: `grd_${room.seed}_1`, kind: 'grenade', x: -12, y: 0.8, z: -4, value: 1, pickedUpBy: null },
+    { id: `gc_${room.seed}_1`, kind: 'ghost_core', x: 14, y: 0.9, z: 8, value: 15, pickedUpBy: null },
+    { id: `gc_${room.seed}_2`, kind: 'ghost_core', x: -15, y: 0.9, z: -12, value: 15, pickedUpBy: null },
+  ];
+  for (const item of items) room.loot.set(item.id, item);
+  return items;
+}
+
+function clearRoomTimers(room: RoomState): void {
+  for (const t of room.grenadeTimers) clearTimeout(t);
+  room.grenadeTimers.clear();
+  for (const slot of room.disconnectedSlots.values()) clearTimeout(slot.timer);
+  room.disconnectedSlots.clear();
+}
+
+function buildPlacements(room: RoomState) {
+  const all = Array.from(room.players.values());
+  all.sort((a, b) => {
+    if (a.alive !== b.alive) return a.alive ? -1 : 1;
+    if (a.kills !== b.kills) return b.kills - a.kills;
+    if (a.damageDealt !== b.damageDealt) return b.damageDealt - a.damageDealt;
+    return b.hp - a.hp;
+  });
+  return all.map((p, idx) => ({
+    playerId: p.playerId,
+    playerName: p.playerName,
+    teamId: p.teamId,
+    placement: idx + 1,
+    kills: p.kills,
+    damage: p.damageDealt,
+    alive: p.alive,
+    isHuman: p.isHuman,
+  }));
+}
+
+function finishMatchInRoom(room: RoomState): boolean {
+  if (!room.inMatch) return false;
+  const placements = buildPlacements(room);
+  const finishedMatchId = room.matchId;
+  room.inMatch = false;
+  room.diamondHolderId = null;
+  for (const t of room.grenadeTimers) clearTimeout(t);
+  room.grenadeTimers.clear();
+
+  broadcastToRoom(room, {
+    type: 'match:end',
+    matchId: finishedMatchId,
+    mode: room.mode,
+    placements,
+    humanPlayers: room.players.size,
+  });
+
+  // Reset surviving/downed players cleanly back to lobby readiness
+  for (const p of room.players.values()) {
+    p.hp = p.maxHp;
+    p.armor = 0;
+    p.grenades = 3;
+    p.alive = true;
+    p.downed = false;
+    p.kills = 0;
+    p.damageDealt = 0;
+    p.ghostCoresRun = 0;
+    p.ready = p.playerId === room.hostId;
+  }
+  broadcastRoomUpdate(room);
+  return true;
+}
+
+function checkAndFinishMatch(room: RoomState): void {
+  if (!room.inMatch || room.initialMatchPlayers < 2) return;
+  const livingTeams = new Set<number>();
+  for (const p of room.players.values()) {
+    if (p.alive) livingTeams.add(p.teamId);
+  }
+  if (livingTeams.size <= 1) {
+    finishMatchInRoom(room);
+  }
+}
+
 function getOrCreateRoom(
   requestedRoomId: string,
   requestedMode: string,
@@ -412,17 +591,23 @@ function getOrCreateRoom(
   const created: RoomState = {
     roomId: cleanId,
     roomCode,
+    matchId: `m_${crypto.randomBytes(6).toString('hex')}`,
     mode,
     hostId: options?.hostId ?? '',
     isSquadRoom,
     maxPlayers,
     inMatch: false,
+    initialMatchPlayers: 0,
     seed: crypto.randomInt(100000, 999999),
     diamondRoom: spawn.diamondRoom,
     diamondValue: spawn.diamondValue,
+    diamondHolderId: null,
     createdAtMs: Date.now(),
     players: new Map(),
     sockets: new Map(),
+    disconnectedSlots: new Map(),
+    loot: new Map(),
+    grenadeTimers: new Set(),
     dirtyPlayers: new Set(),
     zone: {
       phase: 1,
@@ -472,24 +657,19 @@ function getOnlineSummary() {
 }
 
 function deleteRoomIfEmpty(room: RoomState): void {
-  if (room.players.size === 0) {
+  if (room.players.size === 0 && room.disconnectedSlots.size === 0) {
+    clearRoomTimers(room);
     roomsByCode.delete(room.roomCode);
     rooms.delete(room.roomId);
   }
 }
 
-function removePlayerFromRoom(session: ClientSession): void {
-  if (!session.roomId) return;
-  const room = rooms.get(session.roomId);
-  if (!room) {
-    session.roomId = null;
-    return;
-  }
-  room.players.delete(session.playerId);
-  room.sockets.delete(session.playerId);
-  room.dirtyPlayers.delete(session.playerId);
+function finalizeRemovePlayer(room: RoomState, playerId: string): void {
+  room.players.delete(playerId);
+  room.sockets.delete(playerId);
+  room.dirtyPlayers.delete(playerId);
 
-  if (room.hostId === session.playerId) {
+  if (room.hostId === playerId) {
     const nextMember = Array.from(room.players.values()).sort((a, b) => a.slotIndex - b.slotIndex)[0];
     room.hostId = nextMember ? nextMember.playerId : '';
   }
@@ -498,13 +678,45 @@ function removePlayerFromRoom(session: ClientSession): void {
     type: 'state:delta',
     tick: Date.now(),
     players: [],
-    removedIds: [session.playerId],
+    removedIds: [playerId],
   });
+  if (room.inMatch) checkAndFinishMatch(room);
   if (room.players.size > 0) {
     broadcastRoomUpdate(room);
   } else {
     deleteRoomIfEmpty(room);
   }
+}
+
+function removePlayerFromRoom(session: ClientSession, allowReconnect = false): void {
+  if (!session.roomId) return;
+  const room = rooms.get(session.roomId);
+  if (!room) {
+    session.roomId = null;
+    return;
+  }
+  const existing = room.players.get(session.playerId);
+  // Offer a 15s reconnect grace window when a player drops mid-match
+  if (allowReconnect && room.inMatch && existing && room.players.size > 0) {
+    room.sockets.delete(session.playerId);
+    const oldSlot = room.disconnectedSlots.get(existing.reconnectToken);
+    if (oldSlot) clearTimeout(oldSlot.timer);
+    const timer = setTimeout(() => {
+      const slot = room.disconnectedSlots.get(existing.reconnectToken);
+      if (!slot) return;
+      room.disconnectedSlots.delete(existing.reconnectToken);
+      finalizeRemovePlayer(room, slot.player.playerId);
+    }, RECONNECT_GRACE_MS);
+    timer.unref();
+    room.disconnectedSlots.set(existing.reconnectToken, {
+      player: existing,
+      expiresAtMs: Date.now() + RECONNECT_GRACE_MS,
+      timer,
+    });
+    session.roomId = null;
+    return;
+  }
+  finalizeRemovePlayer(room, session.playerId);
   session.roomId = null;
 }
 
@@ -570,7 +782,8 @@ function joinRoomAsPlayer(
     : {
         playerId: session.playerId,
         playerName,
-        teamId: room.isSquadRoom ? 0 : modeTeamSize === 1 ? slotIndex : slotIndex % modeTeamSize,
+        isHuman: true,
+        teamId: room.isSquadRoom ? 0 : modeTeamSize === 1 ? slotIndex : Math.floor(slotIndex / modeTeamSize),
         slotIndex,
         ready: room.hostId === session.playerId,
         characterId,
@@ -578,16 +791,20 @@ function joinRoomAsPlayer(
         y: clampNum(coords?.y, -10, 40, 2),
         z: clampNum(coords?.z, -240, 240, 8),
         yaw: clampNum(coords?.yaw, -Math.PI * 4, Math.PI * 4, 0),
-        hp: 100,
-        maxHp: 100,
+        hp: 200,
+        maxHp: 200,
         armor: 0,
-        weaponId: 'm4_spector',
+        grenades: 3,
+        weaponId: 'ash_carbine',
         alive: true,
         downed: false,
         crouch: false,
         sprint: false,
         ads: false,
         kills: 0,
+        damageDealt: 0,
+        ghostCoresRun: 0,
+        reconnectToken: crypto.randomBytes(16).toString('hex'),
         lastSeenMs: now,
       };
 
@@ -604,9 +821,11 @@ function joinRoomAsPlayer(
     maxPlayers: room.maxPlayers,
     diamondRoom: room.diamondRoom,
     diamondValue: room.diamondValue,
+    reconnectToken: player.reconnectToken,
     seed: room.seed,
     mode: room.mode,
-    players: Array.from(room.players.values()),
+    players: Array.from(room.players.values()).map(({ reconnectToken: _rt, ...pub }) => pub),
+    loot: Array.from(room.loot.values()),
     zone: room.zone,
   });
 
@@ -616,7 +835,9 @@ function joinRoomAsPlayer(
     {
       type: 'state:delta',
       tick: now,
-      players: [player],
+      players: [
+        (({ reconnectToken: _rt, ...pub }) => pub)(player),
+      ],
     },
     session.playerId
   );
@@ -778,6 +999,35 @@ app.post('/api/extraction/settle', (req, res) => {
   }
 
   recordExtractionRun(runId);
+
+  // If caller is authenticated, atomically credit the server-side wallet ledger
+  const authed = getAuthenticatedAccount(req);
+  let wallet: { diamonds: number; ghostCores: number } | undefined;
+  if (authed) {
+    if (diamondRetained > 0) {
+      authed.diamonds += diamondRetained;
+      appendTransaction(authed, {
+        kind: 'extraction_diamond',
+        currency: 'diamonds',
+        amount: diamondRetained,
+        balanceAfter: authed.diamonds,
+        refId: runId,
+      });
+    }
+    if (ghostCoresEarned > 0) {
+      authed.ghostCores += ghostCoresEarned;
+      appendTransaction(authed, {
+        kind: 'extraction_ghost_cores',
+        currency: 'ghost_cores',
+        amount: ghostCoresEarned,
+        balanceAfter: authed.ghostCores,
+        refId: runId,
+      });
+    }
+    saveAccounts();
+    wallet = { diamonds: authed.diamonds, ghostCores: authed.ghostCores };
+  }
+
   res.status(200).json({
     ok: true,
     runId,
@@ -787,6 +1037,7 @@ app.post('/api/extraction/settle', (req, res) => {
     diamondRetained,
     diamondLost,
     ghostCoresEarned,
+    ...(wallet ? { wallet } : {}),
   });
 });
 
@@ -869,7 +1120,6 @@ const SHOP_CATALOG: ServerShopItem[] = [
   },
 ];
 
-const settledPurchaseIds = new Set<string>();
 const shopRateLimits = new Map<string, { windowStart: number; count: number }>();
 
 function checkSimpleRateLimit(map: Map<string, { windowStart: number; count: number }>, key: string, maxPerMin: number): boolean {
@@ -884,8 +1134,176 @@ function checkSimpleRateLimit(map: Map<string, { windowStart: number; count: num
   return true;
 }
 
+// ==================== ACCOUNT AUTH & AUTHORITATIVE WALLET ====================
+interface WalletTransaction {
+  id: string;
+  kind: 'purchase' | 'extraction_diamond' | 'extraction_ghost_cores';
+  currency: 'ghost_cores' | 'diamonds';
+  amount: number;
+  balanceAfter: number;
+  refId: string;
+  ts: string;
+}
+
+interface AccountRecord {
+  id: string;
+  username: string;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+  diamonds: number;
+  ghostCores: number;
+  ownedTitles: string[];
+  ownedDyes: string[];
+  inventory: Record<string, number>;
+  transactions: WalletTransaction[];
+}
+
+const accounts = new Map<string, AccountRecord>();
+const accountsById = new Map<string, AccountRecord>();
+const authTokens = new Map<string, { accountId: string; username: string; createdAt: number; expiresAt: number }>();
+const authRateLimits = new Map<string, { windowStart: number; count: number }>();
+const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
+
+function ensureAccountShape(raw: Partial<AccountRecord>): AccountRecord {
+  return {
+    id: String(raw.id || `acc_${crypto.randomBytes(6).toString('hex')}`),
+    username: String(raw.username || 'Survivor'),
+    passwordSalt: String(raw.passwordSalt || ''),
+    passwordHash: String(raw.passwordHash || ''),
+    createdAt: String(raw.createdAt || new Date().toISOString()),
+    diamonds: Math.max(0, Math.floor(Number.isFinite(raw.diamonds) ? (raw.diamonds as number) : 0)),
+    ghostCores: Math.max(0, Math.floor(Number.isFinite(raw.ghostCores) ? (raw.ghostCores as number) : 0)),
+    ownedTitles: Array.isArray(raw.ownedTitles) ? raw.ownedTitles.filter((t): t is string => typeof t === 'string') : [],
+    ownedDyes: Array.isArray(raw.ownedDyes) ? raw.ownedDyes.filter((d): d is string => typeof d === 'string') : [],
+    inventory:
+      raw.inventory && typeof raw.inventory === 'object' && !Array.isArray(raw.inventory)
+        ? Object.fromEntries(
+            Object.entries(raw.inventory)
+              .filter(([k, v]) => typeof k === 'string' && typeof v === 'number' && Number.isFinite(v))
+              .map(([k, v]) => [k, Math.max(0, Math.floor(v))])
+          )
+        : {},
+    transactions: Array.isArray(raw.transactions) ? raw.transactions.slice(-50) : [],
+  };
+}
+
+function appendTransaction(account: AccountRecord, tx: Omit<WalletTransaction, 'id' | 'ts'>): void {
+  account.transactions.push({
+    ...tx,
+    id: `tx_${crypto.randomBytes(5).toString('hex')}`,
+    ts: new Date().toISOString(),
+  });
+  if (account.transactions.length > 50) {
+    account.transactions = account.transactions.slice(-50);
+  }
+}
+
+function serializeAccountPublic(account: AccountRecord) {
+  return {
+    id: account.id,
+    username: account.username,
+    createdAt: account.createdAt,
+    wallet: {
+      diamonds: account.diamonds,
+      ghostCores: account.ghostCores,
+    },
+    ownedTitles: account.ownedTitles,
+    ownedDyes: account.ownedDyes,
+    inventory: account.inventory,
+  };
+}
+
+function recordPurchaseId(purchaseId: string): void {
+  settledPurchaseIds.add(purchaseId);
+  if (settledPurchaseIds.size > MAX_SETTLED_IDS) {
+    const oldest = settledPurchaseIds.values().next().value;
+    if (oldest) settledPurchaseIds.delete(oldest);
+  }
+  saveSettlements();
+}
+
+function getAuthenticatedAccount(req: express.Request): AccountRecord | null {
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return null;
+  const session = authTokens.get(token);
+  if (!session) return null;
+  if (Date.now() >= session.expiresAt) {
+    authTokens.delete(token);
+    return null;
+  }
+  return accountsById.get(session.accountId) ?? null;
+}
+
+function loadAccounts(): void {
+  try {
+    if (!ACCOUNTS_PATH.startsWith(DATA_DIR + path.sep) || !fs.existsSync(ACCOUNTS_PATH)) return;
+    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, 'utf8'));
+    if (Array.isArray(raw)) {
+      for (const a of raw) {
+        if (a && typeof a.username === 'string' && typeof a.passwordHash === 'string' && typeof a.passwordSalt === 'string') {
+          const rec = ensureAccountShape(a as Partial<AccountRecord>);
+          accounts.set(rec.username.toLowerCase(), rec);
+          accountsById.set(rec.id, rec);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+let accountsSaveInFlight = false;
+let accountsSaveQueued = false;
+
+function saveAccounts(): void {
+  if (!ACCOUNTS_PATH.startsWith(DATA_DIR + path.sep)) return;
+  if (accountsSaveInFlight) {
+    accountsSaveQueued = true;
+    return;
+  }
+  accountsSaveInFlight = true;
+  const payload = JSON.stringify(Array.from(accounts.values()), null, 2);
+  const tmp = `${ACCOUNTS_PATH}.tmp`;
+  void fs.promises
+    .mkdir(DATA_DIR, { recursive: true })
+    .then(() => fs.promises.writeFile(tmp, payload, 'utf8'))
+    .then(() => fs.promises.rename(tmp, ACCOUNTS_PATH))
+    .catch(() => {})
+    .finally(() => {
+      accountsSaveInFlight = false;
+      if (accountsSaveQueued) {
+        accountsSaveQueued = false;
+        saveAccounts();
+      }
+    });
+}
+
+function hashPassword(password: string, saltHex: string): string {
+  return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 32).toString('hex');
+}
+
+loadAccounts();
+
 app.get('/api/shop', (_req, res) => {
   res.json({ ok: true, items: SHOP_CATALOG });
+});
+
+app.get('/api/wallet', (req, res) => {
+  const account = getAuthenticatedAccount(req);
+  if (!account) {
+    res.status(401).json({ ok: false, error: 'Sign in required to read server wallet.' });
+    return;
+  }
+  res.json({
+    ok: true,
+    wallet: { diamonds: account.diamonds, ghostCores: account.ghostCores },
+    ownedTitles: account.ownedTitles,
+    ownedDyes: account.ownedDyes,
+    inventory: account.inventory,
+    transactions: account.transactions.slice(-20).reverse(),
+  });
 });
 
 app.post('/api/shop/purchase', (req, res) => {
@@ -896,6 +1314,11 @@ app.post('/api/shop/purchase', (req, res) => {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   if (!checkSimpleRateLimit(shopRateLimits, clientIp, 20)) {
     res.status(429).json({ ok: false, error: 'Too many purchases. Please wait a moment.' });
+    return;
+  }
+  const account = getAuthenticatedAccount(req);
+  if (!account) {
+    res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', error: 'Sign in to complete server-validated shop purchases.' });
     return;
   }
   const body = req.body as Record<string, unknown> | undefined;
@@ -918,77 +1341,63 @@ app.post('/api/shop/purchase', (req, res) => {
     res.status(404).json({ ok: false, error: 'Item not found in shop catalog' });
     return;
   }
-  // Authoritative server price & balance check (never trusts client-sent price)
-  const balance = Math.floor(clampNum(body.balance, 0, 100_000_000, 0));
-  if (balance < item.price) {
+  if (item.rewardKind === 'title' && account.ownedTitles.includes(item.rewardValue)) {
+    res.status(409).json({ ok: false, code: 'ALREADY_OWNED', error: 'You already own this title.' });
+    return;
+  }
+  if (item.rewardKind === 'dye' && account.ownedDyes.includes(item.rewardValue)) {
+    res.status(409).json({ ok: false, code: 'ALREADY_OWNED', error: 'You already own this outfit dye.' });
+    return;
+  }
+
+  // Strictly read authoritative balance from server ledger (never trust client-sent balance or price)
+  const currentBalance = item.currency === 'diamonds' ? account.diamonds : account.ghostCores;
+  if (currentBalance < item.price) {
     res.status(400).json({
       ok: false,
       code: 'INSUFFICIENT_FUNDS',
-      error: `Insufficient ${item.currency === 'diamonds' ? 'Diamonds' : 'Ghost Cores'} (need ${item.price}, have ${balance}).`,
+      error: `Insufficient ${item.currency === 'diamonds' ? 'Diamonds' : 'Ghost Cores'} on server ledger (need ${item.price}, have ${currentBalance}).`,
     });
     return;
   }
-  settledPurchaseIds.add(purchaseId);
-  if (settledPurchaseIds.size > 500) {
-    const oldest = settledPurchaseIds.values().next().value;
-    if (oldest) settledPurchaseIds.delete(oldest);
+
+  // Atomic synchronous commit (single Node.js event-loop turn: debit + reward + tx + replay guard)
+  const newBalance = currentBalance - item.price;
+  if (item.currency === 'diamonds') account.diamonds = newBalance;
+  else account.ghostCores = newBalance;
+
+  if (item.rewardKind === 'item') {
+    const qty = Math.max(1, item.rewardQty ?? 1);
+    account.inventory[item.rewardValue] = (account.inventory[item.rewardValue] ?? 0) + qty;
+  } else if (item.rewardKind === 'dye') {
+    account.ownedDyes.push(item.rewardValue);
+  } else if (item.rewardKind === 'title') {
+    account.ownedTitles.push(item.rewardValue);
   }
+
+  appendTransaction(account, {
+    kind: 'purchase',
+    currency: item.currency,
+    amount: -item.price,
+    balanceAfter: newBalance,
+    refId: purchaseId,
+  });
+  recordPurchaseId(purchaseId);
+  saveAccounts();
+
   res.status(200).json({
     ok: true,
     purchaseId,
     item,
     charged: item.price,
     currency: item.currency,
-    newBalance: balance - item.price,
-    note: 'Price and currency validated server-side. Persistent cloud ledger requires optional database setup.',
+    newBalance,
+    wallet: { diamonds: account.diamonds, ghostCores: account.ghostCores },
+    ownedTitles: account.ownedTitles,
+    ownedDyes: account.ownedDyes,
+    inventory: account.inventory,
   });
 });
-
-// ==================== ACCOUNT AUTH (SCRYPT + TIMING-SAFE + DISK JSON) ====================
-interface AccountRecord {
-  id: string;
-  username: string;
-  passwordSalt: string;
-  passwordHash: string;
-  createdAt: string;
-}
-
-const accounts = new Map<string, AccountRecord>();
-const authTokens = new Map<string, { accountId: string; username: string; createdAt: number }>();
-const authRateLimits = new Map<string, { windowStart: number; count: number }>();
-
-function loadAccounts(): void {
-  try {
-    if (!ACCOUNTS_PATH.startsWith(DATA_DIR + path.sep) || !fs.existsSync(ACCOUNTS_PATH)) return;
-    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, 'utf8'));
-    if (Array.isArray(raw)) {
-      for (const a of raw) {
-        if (a && typeof a.username === 'string' && typeof a.passwordHash === 'string' && typeof a.passwordSalt === 'string') {
-          accounts.set(a.username.toLowerCase(), a);
-        }
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
-}
-
-function saveAccounts(): void {
-  if (!ACCOUNTS_PATH.startsWith(DATA_DIR + path.sep)) return;
-  const payload = JSON.stringify(Array.from(accounts.values()), null, 2);
-  const tmp = `${ACCOUNTS_PATH}.tmp`;
-  void fs.promises
-    .mkdir(DATA_DIR, { recursive: true })
-    .then(() => fs.promises.writeFile(tmp, payload, 'utf8'))
-    .then(() => fs.promises.rename(tmp, ACCOUNTS_PATH))
-    .catch(() => {});
-}
-
-function hashPassword(password: string, saltHex: string): string {
-  return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 32).toString('hex');
-}
-
-loadAccounts();
 
 app.post('/api/auth/register', (req, res) => {
   if (!isAllowedOrigin(req)) {
@@ -1017,18 +1426,22 @@ app.post('/api/auth/register', (req, res) => {
     return;
   }
   const salt = crypto.randomBytes(16).toString('hex');
-  const record: AccountRecord = {
+  const record: AccountRecord = ensureAccountShape({
     id: `acc_${crypto.randomBytes(6).toString('hex')}`,
     username,
     passwordSalt: salt,
     passwordHash: hashPassword(password, salt),
     createdAt: new Date().toISOString(),
-  };
+    diamonds: 0,
+    ghostCores: 0,
+  });
   accounts.set(key, record);
+  accountsById.set(record.id, record);
   saveAccounts();
+  const now = Date.now();
   const token = crypto.randomBytes(24).toString('hex');
-  authTokens.set(token, { accountId: record.id, username: record.username, createdAt: Date.now() });
-  res.status(201).json({ ok: true, token, user: { id: record.id, username: record.username, createdAt: record.createdAt } });
+  authTokens.set(token, { accountId: record.id, username: record.username, createdAt: now, expiresAt: now + AUTH_TOKEN_TTL_MS });
+  res.status(201).json({ ok: true, token, user: serializeAccountPublic(record) });
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -1046,6 +1459,8 @@ app.post('/api/auth/login', (req, res) => {
   const password = typeof body?.password === 'string' ? body.password : '';
   const record = accounts.get(username.toLowerCase());
   if (!record) {
+    // Perform dummy scrypt work to reduce username-timing differences
+    hashPassword(password || 'placeholder', DUMMY_SALT);
     res.status(401).json({ ok: false, error: 'Invalid username or password.' });
     return;
   }
@@ -1055,20 +1470,19 @@ app.post('/api/auth/login', (req, res) => {
     res.status(401).json({ ok: false, error: 'Invalid username or password.' });
     return;
   }
+  const now = Date.now();
   const token = crypto.randomBytes(24).toString('hex');
-  authTokens.set(token, { accountId: record.id, username: record.username, createdAt: Date.now() });
-  res.status(200).json({ ok: true, token, user: { id: record.id, username: record.username, createdAt: record.createdAt } });
+  authTokens.set(token, { accountId: record.id, username: record.username, createdAt: now, expiresAt: now + AUTH_TOKEN_TTL_MS });
+  res.status(200).json({ ok: true, token, user: serializeAccountPublic(record) });
 });
 
 app.get('/api/auth/me', (req, res) => {
-  const header = req.headers.authorization ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  const session = token ? authTokens.get(token) : undefined;
-  if (!session) {
+  const account = getAuthenticatedAccount(req);
+  if (!account) {
     res.status(401).json({ ok: false, error: 'Session expired or not signed in.' });
     return;
   }
-  res.json({ ok: true, user: { id: session.accountId, username: session.username } });
+  res.json({ ok: true, user: serializeAccountPublic(account) });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -1123,6 +1537,8 @@ async function startServer() {
       rtcWindowStart: Date.now(),
       rtcCount: 0,
       lastFireMs: 0,
+      lastReloadMs: 0,
+      lastGrenadeMs: 0,
     };
 
     safeSend(ws, {
@@ -1245,8 +1661,44 @@ async function startServer() {
         return;
       }
 
+      if (msg.type === 'room:reconnect') {
+        const roomId = sanitizeId(msg.roomId, 28);
+        const token = typeof msg.reconnectToken === 'string' ? msg.reconnectToken.replace(/[^a-f0-9]/gi, '') : '';
+        const room = roomId ? rooms.get(roomId) : undefined;
+        const slot = room && token ? room.disconnectedSlots.get(token) : undefined;
+        if (!room || !slot || Date.now() > slot.expiresAtMs) {
+          safeSend(ws, { type: 'error', code: 'RECONNECT_EXPIRED', message: 'Reconnect window expired or room closed' });
+          return;
+        }
+        clearTimeout(slot.timer);
+        room.disconnectedSlots.delete(token);
+        session.playerId = slot.player.playerId;
+        session.roomId = room.roomId;
+        slot.player.lastSeenMs = now;
+        room.players.set(session.playerId, slot.player);
+        room.sockets.set(session.playerId, ws);
+        safeSend(ws, {
+          type: 'room:init',
+          roomId: room.roomId,
+          roomCode: room.roomCode,
+          hostId: room.hostId,
+          inMatch: room.inMatch,
+          maxPlayers: room.maxPlayers,
+          diamondRoom: room.diamondRoom,
+          diamondValue: room.diamondValue,
+          reconnectToken: slot.player.reconnectToken,
+          seed: room.seed,
+          mode: room.mode,
+          players: Array.from(room.players.values()).map(({ reconnectToken: _rt, ...pub }) => pub),
+          loot: Array.from(room.loot.values()),
+          zone: room.zone,
+        });
+        broadcastRoomUpdate(room);
+        return;
+      }
+
       if (msg.type === 'queue:leave') {
-        removePlayerFromRoom(session);
+        removePlayerFromRoom(session, false);
         return;
       }
 
@@ -1310,18 +1762,33 @@ async function startServer() {
           return;
         }
         const spawn = pickDiamondSpawn();
+        room.matchId = `m_${crypto.randomBytes(6).toString('hex')}`;
         room.seed = crypto.randomInt(100000, 999999);
         room.diamondRoom = spawn.diamondRoom;
         room.diamondValue = spawn.diamondValue;
         room.inMatch = true;
+        room.initialMatchPlayers = room.players.size;
+        for (const p of room.players.values()) {
+          p.hp = p.maxHp;
+          p.armor = 0;
+          p.grenades = 3;
+          p.alive = true;
+          p.downed = false;
+          p.kills = 0;
+          p.damageDealt = 0;
+          p.ghostCoresRun = 0;
+        }
+        const loot = spawnRoomLoot(room);
         const snapshot = serializeSquadRoom(room);
         broadcastToRoom(room, {
           type: 'match:start',
+          matchId: room.matchId,
           room: snapshot,
           seed: room.seed,
           diamondRoom: room.diamondRoom,
           diamondValue: room.diamondValue,
           mode: room.mode,
+          loot,
         });
         return;
       }
@@ -1387,20 +1854,21 @@ async function startServer() {
       }
 
       if (msg.type === 'combat:fire') {
-        if (!self.alive) return;
-        if (now - session.lastFireMs < MIN_FIRE_INTERVAL_MS) return;
+        if (!self.alive || self.downed) return;
+        const weaponId = sanitizeId(msg.weaponId, 32) || self.weaponId;
+        const spec = SERVER_WEAPON_SPECS[weaponId] ?? SERVER_WEAPON_SPECS.ash_carbine;
+        if (now - session.lastFireMs < Math.max(MIN_FIRE_INTERVAL_MS, spec.minFireIntervalMs * 0.8)) return;
         session.lastFireMs = now;
         const origin = Array.isArray(msg.origin) ? msg.origin : [self.x, self.y + 1.4, self.z];
         const dir = Array.isArray(msg.dir) ? msg.dir : [0, 0, -1];
         const targetId = typeof msg.targetId === 'string' ? sanitizeId(msg.targetId, 40) : '';
-        const weaponId = sanitizeId(msg.weaponId, 32) || self.weaponId;
 
         broadcastToRoom(
           room,
           {
             type: 'combat:fire',
             shooterId: self.playerId,
-            weaponId,
+            weaponId: spec.id,
             origin: [
               clampNum(origin[0], -240, 240, self.x),
               clampNum(origin[1], -10, 45, self.y + 1.4),
@@ -1415,44 +1883,277 @@ async function startServer() {
           session.playerId
         );
 
-        // Optional validated PvP hit notification
+        // Authoritative PvP hit calculation using server weapon specs (ignores client-sent damage)
         if (targetId && room.players.has(targetId) && targetId !== self.playerId) {
           const victim = room.players.get(targetId)!;
           const dist = Math.hypot(victim.x - self.x, victim.z - self.z);
-          if (victim.alive && dist <= 165) {
-            const dmg = Math.round(clampNum(msg.damage, 1, 85, 16));
+          if (victim.alive && victim.teamId !== self.teamId) {
             const headshot = Boolean(msg.headshot);
-            victim.hp = Math.max(0, victim.hp - dmg);
-            broadcastToRoom(room, {
-              type: 'combat:hit',
-              attackerId: self.playerId,
-              targetId: victim.playerId,
-              damage: dmg,
-              hpAfter: victim.hp,
-              headshot,
-            });
-            if (victim.hp <= 0) {
-              victim.alive = false;
-              self.kills += 1;
+            const rawDmg = computeAuthoritativeHitDamage(spec.id, dist, headshot);
+            if (rawDmg > 0) {
+              const armorAbsorb = Math.min(victim.armor, Math.floor(rawDmg * 0.35));
+              victim.armor = Math.max(0, victim.armor - armorAbsorb);
+              const hpDmg = Math.max(1, rawDmg - armorAbsorb);
+              victim.hp = Math.max(0, victim.hp - hpDmg);
+              self.damageDealt += rawDmg;
+
+              const hasLivingTeammate = Array.from(room.players.values()).some(
+                (p) => p.playerId !== victim.playerId && p.teamId === victim.teamId && p.alive && !p.downed
+              );
+              let eliminated = false;
+              if (victim.hp <= 0) {
+                if (!victim.downed && hasLivingTeammate) {
+                  victim.downed = true;
+                  victim.hp = 35;
+                } else {
+                  victim.alive = false;
+                  victim.downed = false;
+                  victim.hp = 0;
+                  eliminated = true;
+                  self.kills += 1;
+                  if (room.diamondHolderId === victim.playerId) {
+                    room.diamondHolderId = null;
+                    const diamondItem = Array.from(room.loot.values()).find((l) => l.kind === 'diamond');
+                    if (diamondItem) {
+                      diamondItem.x = victim.x;
+                      diamondItem.y = victim.y + 0.8;
+                      diamondItem.z = victim.z;
+                      diamondItem.pickedUpBy = null;
+                    }
+                  }
+                }
+              }
+
               broadcastToRoom(room, {
-                type: 'combat:elim',
-                killerId: self.playerId,
-                victimId: victim.playerId,
-                weaponId,
+                type: 'combat:hit',
+                attackerId: self.playerId,
+                targetId: victim.playerId,
+                weaponId: spec.id,
+                damage: rawDmg,
+                hpAfter: victim.hp,
+                armorAfter: victim.armor,
+                headshot,
+                downed: victim.downed,
               });
+              room.dirtyPlayers.add(victim.playerId);
+
+              if (eliminated) {
+                const aliveRemaining = Array.from(room.players.values()).filter((p) => p.alive).length;
+                broadcastToRoom(room, {
+                  type: 'combat:elim',
+                  killerId: self.playerId,
+                  victimId: victim.playerId,
+                  weaponId: spec.id,
+                  aliveRemaining,
+                });
+                checkAndFinishMatch(room);
+              }
             }
           }
         }
+        return;
+      }
+
+      if (msg.type === 'combat:reload') {
+        if (!self.alive || self.downed) return;
+        const weaponId = sanitizeId(msg.weaponId, 32) || self.weaponId;
+        const spec = SERVER_WEAPON_SPECS[weaponId] ?? SERVER_WEAPON_SPECS.ash_carbine;
+        if (now - session.lastReloadMs < 600) return;
+        session.lastReloadMs = now;
+        self.weaponId = spec.id;
+        broadcastToRoom(room, {
+          type: 'combat:reload',
+          playerId: self.playerId,
+          weaponId: spec.id,
+          durationMs: spec.reloadMs,
+        });
+        return;
+      }
+
+      if (msg.type === 'combat:grenade') {
+        if (!self.alive || self.downed) return;
+        if (now - session.lastGrenadeMs < 1200) return;
+        if (self.grenades <= 0) {
+          safeSend(ws, { type: 'error', code: 'NO_GRENADES', message: 'No grenades remaining' });
+          return;
+        }
+        session.lastGrenadeMs = now;
+        self.grenades -= 1;
+
+        const rawOrigin = Array.isArray(msg.origin) ? msg.origin : [self.x, self.y + 1.5, self.z];
+        const ox = clampNum(rawOrigin[0], self.x - 4, self.x + 4, self.x);
+        const oy = clampNum(rawOrigin[1], self.y - 2, self.y + 4, self.y + 1.5);
+        const oz = clampNum(rawOrigin[2], self.z - 4, self.z + 4, self.z);
+        const rawVel = Array.isArray(msg.velocity) ? msg.velocity : [0, 6, -12];
+        let vx = clampNum(rawVel[0], -32, 32, 0);
+        let vy = clampNum(rawVel[1], -15, 24, 6);
+        let vz = clampNum(rawVel[2], -32, 32, -12);
+        const speed = Math.hypot(vx, vy, vz);
+        if (speed > 32) {
+          const s = 32 / speed;
+          vx *= s;
+          vy *= s;
+          vz *= s;
+        }
+        const grenadeId = `grd_${crypto.randomBytes(4).toString('hex')}`;
+        const fuseMs = 2400;
+        broadcastToRoom(room, {
+          type: 'combat:grenade',
+          throwerId: self.playerId,
+          grenadeId,
+          origin: [ox, oy, oz],
+          velocity: [vx, vy, vz],
+          fuseMs,
+          remainingGrenades: self.grenades,
+        });
+
+        const tSec = 1.15;
+        const bx = clampNum(ox + vx * tSec, -240, 240, self.x);
+        const bz = clampNum(oz + vz * tSec, -260, 260, self.z);
+        const by = Math.max(0, oy + vy * tSec - 4.9 * tSec * tSec);
+        const timer = setTimeout(() => {
+          room.grenadeTimers.delete(timer);
+          if (!rooms.has(room.roomId)) return;
+          broadcastToRoom(room, {
+            type: 'combat:grenade:explode',
+            throwerId: self.playerId,
+            grenadeId,
+            position: [bx, by, bz],
+            radius: GRENADE_BLAST_RADIUS,
+          });
+          for (const target of room.players.values()) {
+            if (!target.alive) continue;
+            const d = Math.hypot(target.x - bx, target.z - bz);
+            if (d > GRENADE_BLAST_RADIUS) continue;
+            const dmg = Math.max(12, Math.round(110 * (1 - d / (GRENADE_BLAST_RADIUS + 0.8))));
+            target.hp = Math.max(0, target.hp - dmg);
+            if (target.playerId !== self.playerId) self.damageDealt += dmg;
+            let eliminated = false;
+            if (target.hp <= 0) {
+              target.alive = false;
+              target.downed = false;
+              eliminated = true;
+              if (target.playerId !== self.playerId) self.kills += 1;
+            }
+            broadcastToRoom(room, {
+              type: 'combat:hit',
+              attackerId: self.playerId,
+              targetId: target.playerId,
+              weaponId: 'frag_grenade',
+              damage: dmg,
+              hpAfter: target.hp,
+              armorAfter: target.armor,
+              headshot: false,
+              downed: target.downed,
+            });
+            room.dirtyPlayers.add(target.playerId);
+            if (eliminated) {
+              const aliveRemaining = Array.from(room.players.values()).filter((p) => p.alive).length;
+              broadcastToRoom(room, {
+                type: 'combat:elim',
+                killerId: self.playerId,
+                victimId: target.playerId,
+                weaponId: 'frag_grenade',
+                aliveRemaining,
+              });
+              checkAndFinishMatch(room);
+            }
+          }
+        }, fuseMs);
+        timer.unref();
+        room.grenadeTimers.add(timer);
+        return;
+      }
+
+      if (msg.type === 'loot:pickup') {
+        if (!self.alive || self.downed) return;
+        const lootId = sanitizeId(msg.lootId, 48);
+        const item = lootId ? room.loot.get(lootId) : undefined;
+        if (!item) {
+          safeSend(ws, { type: 'error', code: 'LOOT_NOT_FOUND', message: 'Loot item does not exist' });
+          return;
+        }
+        if (item.pickedUpBy !== null) {
+          safeSend(ws, { type: 'error', code: 'LOOT_ALREADY_TAKEN', message: 'Loot already collected' });
+          return;
+        }
+        const dist = Math.hypot(item.x - self.x, item.z - self.z);
+        if (dist > LOOT_PICKUP_MAX_DIST) {
+          safeSend(ws, { type: 'error', code: 'LOOT_TOO_FAR', message: 'Move closer to pick up this item' });
+          return;
+        }
+        item.pickedUpBy = self.playerId;
+        if (item.kind === 'medkit') {
+          self.hp = Math.min(self.maxHp, self.hp + item.value);
+        } else if (item.kind === 'armor') {
+          self.armor = Math.min(100, self.armor + item.value);
+        } else if (item.kind === 'grenade') {
+          self.grenades = Math.min(MAX_GRENADES_PER_PLAYER, self.grenades + item.value);
+        } else if (item.kind === 'ghost_core') {
+          self.ghostCoresRun += item.value;
+        } else if (item.kind === 'diamond') {
+          room.diamondHolderId = self.playerId;
+        }
+        room.dirtyPlayers.add(self.playerId);
+        broadcastToRoom(room, {
+          type: 'loot:picked',
+          lootId: item.id,
+          playerId: self.playerId,
+          kind: item.kind,
+          value: item.value,
+          hpAfter: self.hp,
+          armorAfter: self.armor,
+          grenadesAfter: self.grenades,
+        });
+        return;
+      }
+
+      if (msg.type === 'squad:revive') {
+        if (!self.alive || self.downed) return;
+        const targetId = sanitizeId(msg.targetId, 40);
+        const target = targetId ? room.players.get(targetId) : undefined;
+        if (!target || target.playerId === self.playerId || target.teamId !== self.teamId) {
+          safeSend(ws, { type: 'error', code: 'INVALID_REVIVE_TARGET', message: 'Target is not a teammate in this room' });
+          return;
+        }
+        if (!target.alive || !target.downed) {
+          safeSend(ws, { type: 'error', code: 'TARGET_NOT_DOWNED', message: 'Teammate does not need revival' });
+          return;
+        }
+        const dist = Math.hypot(target.x - self.x, target.z - self.z);
+        if (dist > REVIVE_MAX_DIST) {
+          safeSend(ws, { type: 'error', code: 'REVIVE_TOO_FAR', message: 'Move closer to revive your teammate' });
+          return;
+        }
+        target.downed = false;
+        target.hp = Math.round(target.maxHp * 0.45);
+        room.dirtyPlayers.add(target.playerId);
+        broadcastToRoom(room, {
+          type: 'squad:revive',
+          reviverId: self.playerId,
+          targetId: target.playerId,
+          hpAfter: target.hp,
+        });
+        return;
+      }
+
+      if (msg.type === 'match:end') {
+        if (room.hostId !== session.playerId) {
+          safeSend(ws, { type: 'error', code: 'NOT_HOST', message: 'Only the host can conclude a room match' });
+          return;
+        }
+        finishMatchInRoom(room);
+        return;
       }
     });
 
     ws.on('close', () => {
       releaseIp();
-      removePlayerFromRoom(session);
+      removePlayerFromRoom(session, true);
     });
     ws.on('error', () => {
       releaseIp();
-      removePlayerFromRoom(session);
+      removePlayerFromRoom(session, true);
     });
   });
 
@@ -1494,9 +2195,19 @@ async function startServer() {
 
   // Periodic room cleanup for stale sockets (every 30s)
   const cleanupTimer = setInterval(() => {
-    const cutoff = Date.now() - 120000;
-    for (const [rid, room] of rooms.entries()) {
+    const now = Date.now();
+    const cutoff = now - 120000;
+    for (const [, room] of rooms.entries()) {
+      for (const [token, slot] of room.disconnectedSlots.entries()) {
+        if (now > slot.expiresAtMs) {
+          clearTimeout(slot.timer);
+          room.disconnectedSlots.delete(token);
+          finalizeRemovePlayer(room, slot.player.playerId);
+        }
+      }
       for (const [pid, p] of room.players.entries()) {
+        const isGraceDisconnected = Array.from(room.disconnectedSlots.values()).some((s) => s.player.playerId === pid);
+        if (isGraceDisconnected) continue;
         const sock = room.sockets.get(pid);
         if (!sock || sock.readyState !== WebSocket.OPEN || p.lastSeenMs < cutoff) {
           room.players.delete(pid);
@@ -1504,9 +2215,7 @@ async function startServer() {
           room.dirtyPlayers.delete(pid);
         }
       }
-      if (room.players.size === 0) {
-        deleteRoomIfEmpty(room);
-      }
+      deleteRoomIfEmpty(room);
     }
   }, 30000);
   cleanupTimer.unref();
@@ -1533,6 +2242,9 @@ async function startServer() {
   const shutdown = () => {
     clearInterval(deltaTickTimer);
     clearInterval(cleanupTimer);
+    for (const room of rooms.values()) {
+      clearRoomTimers(room);
+    }
     wss.clients.forEach((sock) => {
       try {
         sock.close(1001, 'Server shutting down');

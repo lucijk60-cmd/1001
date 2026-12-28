@@ -56,12 +56,16 @@ import type {
 import { createWaterSkySystem, type WaterSkyRig } from './waterAndSky';
 import { buildDetailedWeaponMesh } from './weaponModels';
 import {
+  getDistanceFalloff,
   getEffectiveAntiGhostMult,
   getEffectiveMagSize,
   getEffectiveRecoil,
   getEffectiveSpread,
+  getOpticForWeapon,
+  MAX_ORDINARY_FIREARM_HIT_ON_PLAYER,
   RARITY_COLORS,
   WEAPON_CATALOG,
+  type OpticSpec,
 } from './weapons';
 
 interface BrCallbacks {
@@ -195,14 +199,16 @@ const MONSTER_STATS: Record<
   EnemyTypeId,
   { name: string; hp: number; armor: number; damage: number; speed: number; weakness: number; isBoss: boolean }
 > = {
-  shadow_stalker: { name: 'Shadow Stalker', hp: 135, armor: 0, damage: 18, speed: 4.5, weakness: 1.4, isBoss: false },
-  cursed_nurse: { name: 'Cursed Nurse', hp: 115, armor: 10, damage: 15, speed: 3.7, weakness: 1.25, isBoss: false },
-  faceless_patient: { name: 'Faceless Patient', hp: 105, armor: 0, damage: 14, speed: 4.1, weakness: 1.2, isBoss: false },
-  crawling_creature: { name: 'Crawling Creature', hp: 95, armor: 0, damage: 16, speed: 5.0, weakness: 1.3, isBoss: false },
-  the_watcher: { name: 'The Watcher', hp: 220, armor: 35, damage: 14, speed: 1.6, weakness: 1.5, isBoss: false },
-  invisible_entity: { name: 'Invisible Entity', hp: 145, armor: 0, damage: 20, speed: 4.4, weakness: 1.5, isBoss: false },
-  mutated_experiment: { name: 'Mutated Experiment', hp: 380, armor: 80, damage: 24, speed: 3.1, weakness: 1.15, isBoss: true },
-  ancient_demon: { name: 'Ancient Demon', hp: 950, armor: 140, damage: 32, speed: 3.3, weakness: 1.35, isBoss: true },
+  // Balanced against ASH-17 Carbine reference (26 body damage, no attachments):
+  // Ordinary: ~3-5 shots | Strong: ~6-8 shots | Elite/Boss: ~10+ shots
+  crawling_creature: { name: 'Crawling Creature', hp: 78, armor: 0, damage: 16, speed: 5.0, weakness: 1.0, isBoss: false },
+  faceless_patient: { name: 'Faceless Patient', hp: 96, armor: 0, damage: 14, speed: 4.1, weakness: 1.0, isBoss: false },
+  cursed_nurse: { name: 'Cursed Nurse', hp: 102, armor: 10, damage: 15, speed: 3.7, weakness: 1.0, isBoss: false },
+  shadow_stalker: { name: 'Shadow Stalker', hp: 120, armor: 12, damage: 18, speed: 4.5, weakness: 1.0, isBoss: false },
+  invisible_entity: { name: 'Invisible Entity', hp: 155, armor: 18, damage: 20, speed: 4.4, weakness: 1.05, isBoss: false },
+  the_watcher: { name: 'The Watcher', hp: 195, armor: 35, damage: 14, speed: 1.6, weakness: 1.05, isBoss: false },
+  mutated_experiment: { name: 'Mutated Experiment', hp: 250, armor: 55, damage: 24, speed: 3.1, weakness: 1.0, isBoss: true },
+  ancient_demon: { name: 'Ancient Demon', hp: 950, armor: 120, damage: 32, speed: 3.3, weakness: 1.15, isBoss: true },
 };
 
 const ZONE_PHASES = [
@@ -344,8 +350,9 @@ export class BattleRoyaleEngine {
   private prevPyaw = 0;
   private camYaw = 0;
   private camPitch = 0.14;
-  private health = 100;
-  private maxHealth = 100;
+  private health = 200;
+  private maxHealth = 200;
+  private trainingRespawnTimers: number[] = [];
   private armor = 0;
   private maxArmor = 100;
   private armorLevel = 0;
@@ -852,13 +859,13 @@ export class BattleRoyaleEngine {
       sprint: this.sprinting,
       ads: this.aiming,
       hp: Math.round(this.health),
-      weaponId: slot?.weaponId ?? 'm4_spector',
+      weaponId: slot?.weaponId ?? 'ash_carbine',
     };
   }
 
   private applyPlayerCharacterVisuals(save: SaveData): void {
     const ch = CHARACTER_MAP[save.selectedCharacter] ?? CHARACTER_MAP.vex;
-    this.maxHealth = 100 + ch.baseHpBonus + (save.upgrades.health ?? 0) * 18;
+    this.maxHealth = 200 + ch.baseHpBonus + (save.upgrades.health ?? 0) * 20;
     this.maxStamina = 100 + (save.upgrades.stamina ?? 0) * 18;
     const tierInfo = getEvolutionTier(save.upgrades);
     applyCharacterOutfit(this.playerRig, ch, save.outfit ?? DEFAULT_OUTFIT);
@@ -920,6 +927,8 @@ export class BattleRoyaleEngine {
   }
 
   private clearDynamicEntities(): void {
+    this.trainingRespawnTimers.forEach((id) => window.clearTimeout(id));
+    this.trainingRespawnTimers = [];
     this.bots.forEach((b) => {
       this.scene.remove(b.rig.root);
       disposeObjectTree(b.rig.root, this.sharedMaterials);
@@ -1087,12 +1096,12 @@ export class BattleRoyaleEngine {
     // BR modes keep enemy AI combatants so the map stays populated while player team stays human-only.
     const isBr = mode === 'br_solo' || mode === 'br_duo' || mode === 'br_squad' || mode === 'ranked_survival';
     const enemyGroupSize = getTeamCapacityForMode(mode);
-    const humanCount = Math.max(1, this.squadLobbyMembers.length);
+    const humanCount = Math.min(isBr ? 50 : 4, Math.max(1, this.squadLobbyMembers.length));
     const totalCount = isBr ? 50 : humanCount;
     this.totalPlayers = totalCount;
 
-    if (isBr && (isLiveStart || mode === 'br_solo')) {
-      const botCount = Math.max(0, totalCount - humanCount);
+    if (isBr && isLiveStart) {
+      const botCount = Math.max(0, Math.min(50, totalCount) - humanCount);
       const charIds = Object.keys(CHARACTER_MAP) as Array<keyof typeof CHARACTER_MAP>;
       const rivalDyes = ['#59342d', '#3e473a', '#2c3a47', '#4a3d33', '#38303d'];
       const headgearChoices: CharacterOutfit['headgear'][] = ['none', 'combat_helmet', 'boonie_hat', 'bandana_mask', 'gas_mask'];
@@ -1125,8 +1134,8 @@ export class BattleRoyaleEngine {
           x: sp.x,
           z: sp.z,
           yaw: Math.random() * Math.PI * 2,
-          hp: mode === 'ranked_survival' ? 105 : 85,
-          maxHp: mode === 'ranked_survival' ? 105 : 85,
+          hp: 200,
+          maxHp: 200,
           armor: i % 2 === 0 ? 25 : 0,
           alive: true,
           downed: false,
@@ -1310,20 +1319,44 @@ export class BattleRoyaleEngine {
     if (active && this.screen === 'playing') this.tryFireWeapon();
   }
 
+  private getCurrentOptic(): OpticSpec {
+    const slot = this.weaponSlots[this.activeSlot];
+    const def = slot ? WEAPON_CATALOG[slot.weaponId] : null;
+    return getOpticForWeapon(def, slot?.attachments ?? []);
+  }
+
   public toggleAim(): void {
+    if (this.matchEnded || this.screen !== 'playing') return;
+    const slot = this.weaponSlots[this.activeSlot];
+    const def = slot ? WEAPON_CATALOG[slot.weaponId] : null;
+    if (!def || def.category === 'melee' || def.category === 'explosive') {
+      this.aiming = false;
+      return;
+    }
     this.aiming = !this.aiming;
   }
 
   public setAiming(active: boolean): void {
+    if (this.matchEnded || this.screen !== 'playing') {
+      this.aiming = false;
+      return;
+    }
+    const slot = this.weaponSlots[this.activeSlot];
+    const def = slot ? WEAPON_CATALOG[slot.weaponId] : null;
+    if (active && (!def || def.category === 'melee' || def.category === 'explosive')) {
+      this.aiming = false;
+      return;
+    }
     this.aiming = active;
   }
 
   public toggleCrouch(): void {
+    if (this.matchEnded || this.screen !== 'playing') return;
     this.crouching = !this.crouching;
   }
 
   public triggerJump(): void {
-    if (this.screen !== 'playing' || !this.grounded || this.stamina < 10) return;
+    if (this.matchEnded || this.screen !== 'playing' || !this.grounded || this.stamina < 10) return;
     this.pvy = 6.0;
     this.grounded = false;
     this.crouching = false;
@@ -1335,6 +1368,7 @@ export class BattleRoyaleEngine {
       if (this.activeSlot !== slotIdx) {
         this.activeSlot = slotIdx;
         this.reloading = false;
+        this.aiming = false;
         this.rebuildEquippedWeaponMesh();
         this.audio.playFlashlightClick(true);
       }
@@ -1747,7 +1781,7 @@ export class BattleRoyaleEngine {
         }
       }
 
-      // Check Monsters
+      // Check Monsters (local height relative to terrain/monster base)
       for (const m of this.monsters) {
         if (!m.alive) continue;
         const radius = m.isBoss ? 1.15 : 0.72;
@@ -1759,11 +1793,11 @@ export class BattleRoyaleEngine {
           hitKind = 'monster';
           hitMonster = m;
           const hy = origin.y + dir.y * t;
-          headshot = hy > hitH * 0.74;
+          headshot = (hy - my) > hitH * 0.74;
         }
       }
 
-      // Check Enemy AI Survivors
+      // Check Enemy AI Survivors (local height relative to terrain/bot base)
       for (const b of this.bots) {
         if (!b.alive || b.isTeammate) continue;
         const by = getWalkableHeightAt(b.x, b.z);
@@ -1773,7 +1807,7 @@ export class BattleRoyaleEngine {
           hitKind = 'bot';
           hitBot = b;
           const hy = origin.y + dir.y * t;
-          headshot = hy > 1.45;
+          headshot = (hy - by) > 1.45;
         }
       }
 
@@ -1784,12 +1818,17 @@ export class BattleRoyaleEngine {
         this.spawnTracer(muzzlePos, end, def.category === 'anti_ghost' ? 0x22d3ee : 0xffe09c);
       }
 
+      const falloff = getDistanceFalloff(def, bestDist);
       if (hitKind === 'monster' && hitMonster) {
-        const dmg = Math.round(def.damage * (headshot ? def.headshotMult : 1) * antiGhostMult * hitMonster.ghostWeakness);
+        const dmg = Math.max(
+          1,
+          Math.round(def.damage * falloff * (headshot ? def.headshotMult : 1) * antiGhostMult * hitMonster.ghostWeakness)
+        );
         this.damageMonster(hitMonster, dmg, headshot, def.shortName);
         this.spawnBurst(end.x, end.y, end.z, 0x38bdf8, 0.55, 0.2);
       } else if (hitKind === 'bot' && hitBot) {
-        const dmg = Math.round(def.damage * (headshot ? def.headshotMult : 1));
+        const rawHit = Math.round(def.damage * falloff * (headshot ? def.headshotMult : 1));
+        const dmg = Math.max(1, Math.min(MAX_ORDINARY_FIREARM_HIT_ON_PLAYER, rawHit));
         this.damageBot(hitBot, dmg, headshot, def.shortName);
         this.spawnBurst(end.x, end.y, end.z, 0xef4444, 0.5, 0.18);
       } else if (hitKind === 'wall') {
@@ -1855,12 +1894,14 @@ export class BattleRoyaleEngine {
         label: m.isBoss ? 'Arc Exorcist Rifle' : `Ghost Core (+${coreDrop})`,
       });
       if (this.mode === 'training') {
-        setTimeout(() => {
-          if (this.disposed) return;
+        const tid = window.setTimeout(() => {
+          this.trainingRespawnTimers = this.trainingRespawnTimers.filter((id) => id !== tid);
+          if (this.disposed || this.mode !== 'training') return;
           m.hp = m.maxHp;
           m.alive = true;
           m.rig.root.visible = true;
         }, 2500);
+        this.trainingRespawnTimers.push(tid);
       }
     } else {
       this.audio.playHitMarker(false);
@@ -1933,6 +1974,8 @@ export class BattleRoyaleEngine {
     if (this.matchEnded) return;
     this.matchEnded = true;
     this.firingHeld = false;
+    this.aiming = false;
+    this.reloading = false;
     this.audio.playOutcome(victory ? 'extracted' : 'died');
     const modeDef = GAME_MODES.find((m) => m.id === this.mode);
     const baseXp = victory ? 320 : Math.max(45, (50 - placement) * 6);
@@ -2067,7 +2110,9 @@ export class BattleRoyaleEngine {
     const dy = e.clientY - this.lastPY;
     this.lastPX = e.clientX;
     this.lastPY = e.clientY;
-    const sens = 0.0046 * this.settings.cameraSensitivity * (this.aiming ? this.settings.adsSensitivity : 1);
+    const optic = this.getCurrentOptic();
+    const adsMult = this.aiming ? this.settings.adsSensitivity * optic.adsSensMult : 1;
+    const sens = 0.0046 * this.settings.cameraSensitivity * adsMult;
     this.camYaw -= dx * sens;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * sens, -0.58, 0.72);
   }
@@ -2078,8 +2123,10 @@ export class BattleRoyaleEngine {
   }
 
   public adjustLookDelta(dx: number, dy: number): void {
-    if (this.screen !== 'playing') return;
-    const sens = 0.0048 * this.settings.cameraSensitivity * (this.aiming ? this.settings.adsSensitivity : 1);
+    if (this.screen !== 'playing' || this.matchEnded) return;
+    const optic = this.getCurrentOptic();
+    const adsMult = this.aiming ? this.settings.adsSensitivity * optic.adsSensMult : 1;
+    const sens = 0.0048 * this.settings.cameraSensitivity * adsMult;
     this.camYaw -= dx * sens;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * sens, -0.58, 0.72);
   }
@@ -2469,29 +2516,32 @@ export class BattleRoyaleEngine {
       }
     }
 
-    // Hold-to-fire automatic weapons
-    if (this.firingHeld) {
+    // Hold-to-fire automatic weapons (disabled after match ends)
+    if (this.firingHeld && !this.matchEnded) {
       const slot = this.weaponSlots[this.activeSlot];
       if (slot && WEAPON_CATALOG[slot.weaponId]?.auto) this.tryFireWeapon();
     }
 
-    // --- MOVEMENT ---
+    // --- MOVEMENT (frozen on match end / death overlay) ---
     let fwd = 0;
     let right = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
-    fwd += this.joystick.y;
-    right += this.joystick.x;
+    if (!this.matchEnded) {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
+      fwd += this.joystick.y;
+      right += this.joystick.x;
+    }
     const len = Math.hypot(fwd, right);
-    const moving = len > 0.08;
+    const moving = !this.matchEnded && len > 0.08;
     if (len > 1) {
       fwd /= len;
       right /= len;
     }
 
     this.sprinting =
+      !this.matchEnded &&
       (this.keys.has('ShiftLeft') || this.touchSprint || len > 0.92) &&
       moving &&
       !this.crouching &&
@@ -2608,11 +2658,40 @@ export class BattleRoyaleEngine {
       );
     }
 
-    // --- THIRD-PERSON / FIRST-PERSON SHOOTER CAMERA (terrain-safe + subtle footfall micro-bob) ---
-    const targetFov = this.aiming ? 44 : this.sprinting && actualSpeed > 3.5 ? 70 : 62;
-    if (Math.abs(this.camera.fov - targetFov) > 0.15) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
+    // --- THIRD-PERSON / FIRST-PERSON SHOOTER CAMERA (terrain-safe + optical ADS zoom) ---
+    const optic = this.getCurrentOptic();
+    const scopedOverlayActive = this.aiming && (optic.id === '4x' || optic.id === '8x');
+    const targetFov = this.aiming ? optic.fov : this.sprinting && actualSpeed > 3.5 ? 70 : 62;
+    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, this.aiming ? 14 : 10, dt);
       this.camera.updateProjectionMatrix();
+    }
+    // Subtle mobile Aim Assist magnetism while aiming/firing near an enemy
+    if (this.settings.aimAssist && (this.aiming || this.firingHeld) && !this.matchEnded) {
+      let bestAngle = 0.095;
+      let assistYaw = 0;
+      const fwdX = -Math.sin(this.camYaw);
+      const fwdZ = -Math.cos(this.camYaw);
+      const checkTarget = (tx: number, tz: number) => {
+        const dx = tx - this.px;
+        const dz = tz - this.pz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 1.5 || dist > 52) return;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const dot = Math.max(-1, Math.min(1, fwdX * nx + fwdZ * nz));
+        const ang = Math.acos(dot);
+        if (ang < bestAngle) {
+          bestAngle = ang;
+          const targetYaw = Math.atan2(-dx, -dz);
+          assistYaw = Math.atan2(Math.sin(targetYaw - this.camYaw), Math.cos(targetYaw - this.camYaw));
+        }
+      };
+      for (const b of this.bots) if (b.alive && !b.isTeammate) checkTarget(b.x, b.z);
+      for (const m of this.monsters) if (m.alive) checkTarget(m.x, m.z);
+      if (Math.abs(assistYaw) > 0.002 && Math.abs(assistYaw) < 0.095) {
+        this.camYaw += assistYaw * Math.min(1, dt * 4.2);
+      }
     }
     const camBob =
       this.grounded && !this.swimming && !this.aiming && actualSpeed > 0.5
@@ -2623,11 +2702,13 @@ export class BattleRoyaleEngine {
     const ly = -Math.sin(this.camPitch);
     const lz = -Math.cos(this.camYaw) * Math.cos(this.camPitch);
 
-    if (this.settings.cameraMode === 'first-person') {
+    if (this.settings.cameraMode === 'first-person' || scopedOverlayActive) {
+      this.playerRig.root.visible = false;
       this.camera.position.set(this.px, eyeY, this.pz);
-      this.camera.lookAt(this.px + lx * 14, eyeY + ly * 14, this.pz + lz * 14);
+      this.camera.lookAt(this.px + lx * 18, eyeY + ly * 18, this.pz + lz * 18);
     } else {
-      const dist = this.aiming ? 2.15 : 3.75;
+      this.playerRig.root.visible = true;
+      const dist = this.aiming ? 2.1 : 3.75;
       const sideOffset = this.aiming ? 0.72 : 0.65;
       const rx = Math.cos(this.camYaw) * sideOffset;
       const rz = -Math.sin(this.camYaw) * sideOffset;
@@ -2745,7 +2826,10 @@ export class BattleRoyaleEngine {
     // --- UPDATE AI SURVIVOR BOTS & TEAMMATES ---
     let aliveEnemies = 0;
     for (const b of this.bots) {
-      if (!b.alive) continue;
+      if (!b.alive) {
+        b.rig.root.visible = false;
+        continue;
+      }
       if (!b.isTeammate) aliveEnemies++;
       b.fireCd = Math.max(0, b.fireCd - dt);
       if (b.downed) {
@@ -2916,8 +3000,8 @@ export class BattleRoyaleEngine {
         }
       }
 
-      // Cull distant bot mesh updates smoothly for Android FPS
-      b.rig.root.visible = Math.hypot(b.x - this.px, b.z - this.pz) < 115;
+      // Cull distant living bot mesh updates smoothly for Android FPS
+      b.rig.root.visible = b.alive && Math.hypot(b.x - this.px, b.z - this.pz) < 115;
     }
 
     // --- UPDATE KILLABLE MONSTERS ---
@@ -3047,21 +3131,37 @@ export class BattleRoyaleEngine {
         return;
       }
     }
-    // 3. Nearest loot
+    // 3. Nearest loot (auto-pickup supplies when enabled)
     let best: ActiveLootItem | null = null;
     let bestD = 2.6;
     for (const l of this.loots) {
       if (l.collected) continue;
       const d = Math.hypot(l.def.x - this.px, l.def.z - this.pz);
+      if (
+        this.settings.autoPickup &&
+        d < 1.85 &&
+        (l.def.kind === 'ammo' ||
+          l.def.kind === 'medkit' ||
+          l.def.kind === 'grenade' ||
+          l.def.kind === 'ghost_core' ||
+          l.def.kind === 'diamond')
+      ) {
+        this.interactAction = { type: 'loot', item: l };
+        this.triggerInteract();
+        continue;
+      }
       if (d < bestD) {
         bestD = d;
         best = l;
       }
     }
-    if (best) {
+    if (best && this.settings.quickInteract) {
       this.canInteract = true;
       this.promptText = `Pick up ${best.def.label}`;
       this.promptSubtext = best.def.rarity.toUpperCase();
+      this.interactAction = { type: 'loot', item: best };
+    } else if (best) {
+      this.canInteract = false;
       this.interactAction = { type: 'loot', item: best };
     }
   }
@@ -3215,6 +3315,8 @@ export class BattleRoyaleEngine {
         .filter((x): x is DamagePopupDTO => x !== null),
       streakBanner: this.streakBanner ? { ...this.streakBanner } : null,
       recentElims: this.recentElims,
+      activeOptic: this.getCurrentOptic().id,
+      opticLabel: this.getCurrentOptic().label,
     });
   }
 

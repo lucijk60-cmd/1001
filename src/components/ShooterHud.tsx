@@ -529,27 +529,106 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
         )}
       </div>
 
+      {/* OPTICAL SCOPE RETICLE OVERLAY (only when scope attachment is installed & aiming) */}
+      {hud.aiming && hud.activeOptic && hud.activeOptic !== 'none' && (
+        <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
+          {(hud.activeOptic === '4x' || hud.activeOptic === '8x') ? (
+            <div className="relative h-full w-full overflow-hidden">
+              {/* Crisp dark vignette mask around circular scope lens */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    hud.activeOptic === '8x'
+                      ? 'radial-gradient(circle at center, transparent 0%, transparent 29%, rgba(4,6,9,0.92) 30.5%, #040609 55%)'
+                      : 'radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(4,6,9,0.88) 34.5%, #040609 62%)',
+                }}
+              />
+              <svg
+                viewBox="0 0 400 400"
+                className="absolute left-1/2 top-1/2 h-[min(78vh,78vw)] w-[min(78vh,78vw)] -translate-x-1/2 -translate-y-1/2"
+              >
+                <circle cx="200" cy="200" r="186" fill="none" stroke="rgba(226,232,240,0.45)" strokeWidth="2" />
+                <circle cx="200" cy="200" r="176" fill="none" stroke="rgba(184,41,41,0.35)" strokeWidth="1" />
+                {/* Crosshair hairlines */}
+                <line x1="14" y1="200" x2="180" y2="200" stroke="rgba(236,238,242,0.82)" strokeWidth="1.2" />
+                <line x1="220" y1="200" x2="386" y2="200" stroke="rgba(236,238,242,0.82)" strokeWidth="1.2" />
+                <line x1="200" y1="14" x2="200" y2="180" stroke="rgba(236,238,242,0.82)" strokeWidth="1.2" />
+                <line x1="200" y1="220" x2="200" y2="386" stroke="rgba(236,238,242,0.82)" strokeWidth="1.2" />
+                {/* Mil-dot stadia ticks */}
+                {[-120, -90, -60, -30, 30, 60, 90, 120].map((off) => (
+                  <g key={off}>
+                    <line x1={200 + off} y1="196" x2={200 + off} y2="204" stroke="rgba(236,238,242,0.75)" strokeWidth="1" />
+                    <line x1="196" y1={200 + off} x2="204" y2={200 + off} stroke="rgba(236,238,242,0.75)" strokeWidth="1" />
+                  </g>
+                ))}
+                {/* Center precision dot */}
+                <circle cx="200" cy="200" r="2.2" fill="#d63c3c" />
+                {hud.activeOptic === '8x' && (
+                  <circle cx="200" cy="200" r="18" fill="none" stroke="rgba(214,60,60,0.45)" strokeWidth="1" />
+                )}
+              </svg>
+              <span className="absolute left-1/2 top-[calc(50%+min(36vh,36vw))] -translate-x-1/2 border border-white/15 bg-[#080a0d]/85 px-2.5 py-0.5 font-mono-num text-[10px] font-semibold tracking-widest text-[#cbd5e1] uppercase">
+                {hud.opticLabel ?? hud.activeOptic.toUpperCase()}
+              </span>
+            </div>
+          ) : hud.activeOptic === '2x' ? (
+            <div className="relative flex items-center justify-center">
+              <svg viewBox="0 0 180 180" className="h-44 w-44">
+                <circle cx="90" cy="90" r="78" fill="none" stroke="rgba(236,238,242,0.32)" strokeWidth="2" />
+                <circle cx="90" cy="90" r="24" fill="none" stroke="rgba(214,60,60,0.65)" strokeWidth="1.2" />
+                <line x1="16" y1="90" x2="72" y2="90" stroke="rgba(236,238,242,0.8)" strokeWidth="1.4" />
+                <line x1="108" y1="90" x2="164" y2="90" stroke="rgba(236,238,242,0.8)" strokeWidth="1.4" />
+                <line x1="90" y1="108" x2="90" y2="164" stroke="rgba(236,238,242,0.8)" strokeWidth="1.4" />
+                <circle cx="90" cy="90" r="2.2" fill="#d63c3c" />
+              </svg>
+              <span className="absolute -bottom-5 font-mono-num text-[9px] font-semibold tracking-widest text-[#9aa3b2]">
+                2X OPTIC
+              </span>
+            </div>
+          ) : hud.activeOptic === 'holo' ? (
+            <svg viewBox="0 0 96 96" className="h-24 w-24">
+              <circle cx="48" cy="48" r="26" fill="none" stroke="rgba(214,60,60,0.85)" strokeWidth="1.8" />
+              <line x1="48" y1="18" x2="48" y2="27" stroke="rgba(214,60,60,0.85)" strokeWidth="1.8" />
+              <line x1="48" y1="69" x2="48" y2="78" stroke="rgba(214,60,60,0.85)" strokeWidth="1.8" />
+              <line x1="18" y1="48" x2="27" y2="48" stroke="rgba(214,60,60,0.85)" strokeWidth="1.8" />
+              <line x1="69" y1="48" x2="78" y2="48" stroke="rgba(214,60,60,0.85)" strokeWidth="1.8" />
+              <circle cx="48" cy="48" r="2.2" fill="#ff4d4d" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 64 64" className="h-16 w-16">
+              <rect x="8" y="8" width="48" height="48" rx="6" fill="none" stroke="rgba(236,238,242,0.28)" strokeWidth="1.5" />
+              <circle cx="32" cy="32" r="2.8" fill="#ff4d4d" />
+            </svg>
+          )}
+        </div>
+      )}
+
       {/* CENTER: Dynamic Crosshair + Hit/Kill Marker + Reload Bar */}
-      <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+      <div className="fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
         <div className="relative flex h-12 w-12 items-center justify-center">
-          {/* Gap responds to ADS state */}
-          <span
-            className="absolute left-1/2 top-1/2 h-2.5 w-[2px] -translate-x-1/2 bg-white/90 transition-transform"
-            style={{ transform: `translate(-50%, ${hud.aiming ? -11 : -18}px)` }}
-          />
-          <span
-            className="absolute left-1/2 top-1/2 h-2.5 w-[2px] -translate-x-1/2 bg-white/90 transition-transform"
-            style={{ transform: `translate(-50%, ${hud.aiming ? 2 : 9}px)` }}
-          />
-          <span
-            className="absolute left-1/2 top-1/2 h-[2px] w-2.5 -translate-y-1/2 bg-white/90 transition-transform"
-            style={{ transform: `translate(${hud.aiming ? -11 : -18}px, -50%)` }}
-          />
-          <span
-            className="absolute left-1/2 top-1/2 h-[2px] w-2.5 -translate-y-1/2 bg-white/90 transition-transform"
-            style={{ transform: `translate(${hud.aiming ? 2 : 9}px, -50%)` }}
-          />
-          <span className="h-1 w-1 bg-white/95" />
+          {/* Show standard crosshair when hip-firing or using iron sights */}
+          {!(hud.aiming && hud.activeOptic && hud.activeOptic !== 'none') && (
+            <>
+              <span
+                className="absolute left-1/2 top-1/2 h-2.5 w-[2px] -translate-x-1/2 bg-white/90 transition-transform"
+                style={{ transform: `translate(-50%, ${hud.aiming ? -11 : -18}px)` }}
+              />
+              <span
+                className="absolute left-1/2 top-1/2 h-2.5 w-[2px] -translate-x-1/2 bg-white/90 transition-transform"
+                style={{ transform: `translate(-50%, ${hud.aiming ? 2 : 9}px)` }}
+              />
+              <span
+                className="absolute left-1/2 top-1/2 h-[2px] w-2.5 -translate-y-1/2 bg-white/90 transition-transform"
+                style={{ transform: `translate(${hud.aiming ? -11 : -18}px, -50%)` }}
+              />
+              <span
+                className="absolute left-1/2 top-1/2 h-[2px] w-2.5 -translate-y-1/2 bg-white/90 transition-transform"
+                style={{ transform: `translate(${hud.aiming ? 2 : 9}px, -50%)` }}
+              />
+              <span className="h-1 w-1 bg-white/95" />
+            </>
+          )}
 
           {/* Hit / Kill X-Marker */}
           {(hud.hitMarker > 0.05 || hud.killMarker > 0.05) && (

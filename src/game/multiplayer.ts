@@ -87,10 +87,22 @@ export type ClientNetMessage =
       headshot?: boolean;
       clientTime: number;
     }
+  | { type: 'room:reconnect'; roomId: string; reconnectToken: string }
   | { type: 'combat:reload'; weaponId: string }
   | { type: 'combat:grenade'; origin: [number, number, number]; velocity: [number, number, number] }
   | { type: 'loot:pickup'; lootId: string }
-  | { type: 'squad:revive'; targetId: string };
+  | { type: 'squad:revive'; targetId: string }
+  | { type: 'match:end' };
+
+export interface RoomLootSnapshot {
+  id: string;
+  kind: 'medkit' | 'armor' | 'grenade' | 'ghost_core' | 'diamond';
+  x: number;
+  y: number;
+  z: number;
+  value: number;
+  pickedUpBy: string | null;
+}
 
 export type ServerNetMessage =
   | {
@@ -110,20 +122,24 @@ export type ServerNetMessage =
       maxPlayers?: number;
       diamondRoom?: string;
       diamondValue?: number;
+      reconnectToken?: string;
       seed: number;
       mode: string;
       players: RemotePlayerSnapshot[];
+      loot?: RoomLootSnapshot[];
       zone: ZoneSnapshot;
     }
   | { type: 'room:update'; room: SquadRoomSnapshot }
   | { type: 'room:chat'; message: SquadChatMessage }
   | {
       type: 'match:start';
+      matchId?: string;
       room: SquadRoomSnapshot;
       seed: number;
       diamondRoom: string;
       diamondValue: number;
       mode: string;
+      loot?: RoomLootSnapshot[];
     }
   | {
       type: 'rtc:signal';
@@ -138,14 +154,84 @@ export type ServerNetMessage =
       origin: [number, number, number];
       dir: [number, number, number];
     }
-  | { type: 'combat:hit'; attackerId: string; targetId: string; damage: number; hpAfter: number; headshot: boolean }
-  | { type: 'combat:elim'; killerId: string; victimId: string; weaponId: string }
-  | { type: 'match:end'; placements: Array<{ playerId: string; placement: number; kills: number; damage: number }> }
+  | {
+      type: 'combat:reload';
+      playerId: string;
+      weaponId: string;
+      durationMs: number;
+    }
+  | {
+      type: 'combat:grenade';
+      throwerId: string;
+      grenadeId: string;
+      origin: [number, number, number];
+      velocity: [number, number, number];
+      fuseMs: number;
+      remainingGrenades: number;
+    }
+  | {
+      type: 'combat:grenade:explode';
+      throwerId: string;
+      grenadeId: string;
+      position: [number, number, number];
+      radius: number;
+    }
+  | {
+      type: 'loot:picked';
+      lootId: string;
+      playerId: string;
+      kind: RoomLootSnapshot['kind'];
+      value: number;
+      hpAfter: number;
+      armorAfter: number;
+      grenadesAfter: number;
+    }
+  | {
+      type: 'squad:revive';
+      reviverId: string;
+      targetId: string;
+      hpAfter: number;
+    }
+  | {
+      type: 'combat:hit';
+      attackerId: string;
+      targetId: string;
+      weaponId?: string;
+      damage: number;
+      hpAfter: number;
+      armorAfter?: number;
+      headshot: boolean;
+      downed?: boolean;
+    }
+  | {
+      type: 'combat:elim';
+      killerId: string;
+      victimId: string;
+      weaponId: string;
+      aliveRemaining?: number;
+    }
+  | {
+      type: 'match:end';
+      matchId?: string;
+      mode?: string;
+      humanPlayers?: number;
+      placements: Array<{
+        playerId: string;
+        playerName?: string;
+        teamId?: number;
+        placement: number;
+        kills: number;
+        damage: number;
+        alive?: boolean;
+        isHuman?: boolean;
+      }>;
+    }
   | { type: 'error'; code: string; message: string };
 
 export interface RemotePlayerSnapshot {
   playerId: string;
   playerName: string;
+  isHuman?: boolean;
   teamId: number;
   slotIndex?: number;
   ready?: boolean;
@@ -157,6 +243,7 @@ export interface RemotePlayerSnapshot {
   hp: number;
   maxHp: number;
   armor: number;
+  grenades?: number;
   weaponId: string;
   alive: boolean;
   downed: boolean;
@@ -378,17 +465,44 @@ export async function submitLeaderboardEntry(entry: {
   }
 }
 
-export async function settleExtractionOnServer(payload: {
-  runId: string;
-  outcome: 'extracted' | 'died';
-  diamondCollected: boolean;
-  diamondValue: number;
-  ghostCoresEarned: number;
-}): Promise<ExtractionSettlementReceipt | null> {
+export interface ServerWalletResponse {
+  ok: boolean;
+  wallet: { diamonds: number; ghostCores: number };
+  ownedTitles: string[];
+  ownedDyes: string[];
+  inventory: Record<string, number>;
+}
+
+export async function fetchServerWallet(authToken: string): Promise<ServerWalletResponse | null> {
+  if (!authToken) return null;
   try {
+    const res = await fetch('/api/wallet', {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ServerWalletResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function settleExtractionOnServer(
+  payload: {
+    runId: string;
+    outcome: 'extracted' | 'died';
+    diamondCollected: boolean;
+    diamondValue: number;
+    ghostCoresEarned: number;
+  },
+  authToken?: string
+): Promise<(ExtractionSettlementReceipt & { wallet?: { diamonds: number; ghostCores: number } }) | null> {
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const res = await fetch('/api/extraction/settle', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
     });
     if (res.status === 409) {
@@ -405,16 +519,16 @@ export async function settleExtractionOnServer(payload: {
       };
     }
     if (!res.ok) return null;
-    return (await res.json()) as ExtractionSettlementReceipt;
+    return (await res.json()) as ExtractionSettlementReceipt & { wallet?: { diamonds: number; ghostCores: number } };
   } catch {
     return null;
   }
 }
 
 export const MULTIPLAYER_SPEC_SUMMARY = {
-  transport: 'Built-in Node.js WebSocket (/ws) with JSON delta sync & WebRTC voice signaling',
-  authority: 'Server-validated 4-player squad rooms, room codes, host start, PvP hit distance checks & duplicate extraction rejection',
+  transport: 'Built-in Node.js WebSocket (/ws) with JSON delta sync, 15s reconnect grace & WebRTC voice signaling',
+  authority: 'Server-validated squad rooms, weapon damage specs, reloads, grenades, loot pickups, revives, eliminations, match:end & replay-safe economy',
   tickRate: '10 Hz client sends · 15 Hz coalesced server room delta broadcasts with smooth interpolation',
-  squadSupport: '4-player real squad lobby (Create/Join/Invite/Matchmake/Ready/Voice Chat) + optional AI fill',
+  squadSupport: 'Solo(1)/Duo(2)/Squad(4) real-player rooms (Create/Join/Matchmake/Ready/Voice Chat) with human/AI labeling',
   envVar: 'VITE_MP_SERVER_URL',
 };

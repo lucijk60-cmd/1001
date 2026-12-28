@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, RefreshCw, ShoppingBag } from 'lucide-react';
+import { Check, Lock, RefreshCw, ShoppingBag } from 'lucide-react';
 import type { SaveData } from '../game/types';
+import type { AuthUserSession } from './AccountModal';
 import {
   HorrorButton,
   HorrorCurrencyBadge,
@@ -23,16 +24,24 @@ export interface ShopCatalogItem {
 
 interface ShopModalProps {
   save: SaveData;
+  authSession: AuthUserSession | null;
+  onRequestSignIn: () => void;
   onClose: () => void;
   onPurchaseSettled: (receipt: {
     item: ShopCatalogItem;
     newBalance: number;
     currency: 'ghost_cores' | 'diamonds';
+    wallet?: { diamonds: number; ghostCores: number };
+    ownedTitles?: string[];
+    ownedDyes?: string[];
+    inventory?: Record<string, number>;
   }) => void;
 }
 
 export const ShopModal: React.FC<ShopModalProps> = ({
   save,
+  authSession,
+  onRequestSignIn,
   onClose,
   onPurchaseSettled,
 }) => {
@@ -43,6 +52,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmItem, setConfirmItem] = useState<ShopCatalogItem | null>(null);
   const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [serverWallet, setServerWallet] = useState<{ diamonds: number; ghostCores: number } | null>(
+    authSession?.user.wallet ?? null
+  );
+  const [serverTitles, setServerTitles] = useState<string[]>(authSession?.user.ownedTitles ?? []);
+  const [serverDyes, setServerDyes] = useState<string[]>(authSession?.user.ownedDyes ?? []);
 
   const loadCatalog = async () => {
     setLoading(true);
@@ -64,12 +78,43 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     void loadCatalog();
   }, []);
 
+  useEffect(() => {
+    if (!authSession?.token) {
+      setServerWallet(null);
+      setServerTitles([]);
+      setServerDyes([]);
+      return;
+    }
+    let cancelled = false;
+    void fetch('/api/wallet', {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${authSession.token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; wallet?: { diamonds: number; ghostCores: number }; ownedTitles?: string[]; ownedDyes?: string[] } | null) => {
+        if (cancelled || !data?.ok || !data.wallet) return;
+        setServerWallet(data.wallet);
+        setServerTitles(Array.isArray(data.ownedTitles) ? data.ownedTitles : []);
+        setServerDyes(Array.isArray(data.ownedDyes) ? data.ownedDyes : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession?.token]);
+
+  const activeDiamonds = serverWallet ? serverWallet.diamonds : save.diamondWallet;
+  const activeGhostCores = serverWallet ? serverWallet.ghostCores : save.ghostCores;
+
   const balanceFor = (currency: 'ghost_cores' | 'diamonds') =>
-    currency === 'diamonds' ? save.diamondWallet : save.ghostCores;
+    currency === 'diamonds' ? activeDiamonds : activeGhostCores;
 
   const isOwned = (item: ShopCatalogItem) => {
     if (item.rewardKind === 'title') {
-      return (save.freeFireMeta?.unlockedTitles ?? []).includes(item.rewardValue);
+      return serverTitles.includes(item.rewardValue) || (save.freeFireMeta?.unlockedTitles ?? []).includes(item.rewardValue);
+    }
+    if (item.rewardKind === 'dye') {
+      return serverDyes.includes(item.rewardValue);
     }
     return false;
   };
@@ -78,6 +123,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     if (!confirmItem) return;
     setError(null);
     setNotice(null);
+    if (!authSession?.token) {
+      setError('Sign in to complete server-verified purchases.');
+      setConfirmItem(null);
+      return;
+    }
     const bal = balanceFor(confirmItem.currency);
     if (bal < confirmItem.price) {
       setError(
@@ -89,13 +139,16 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     setBuyingId(confirmItem.id);
     const purchaseId = `buy_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     try {
+      // Only send itemId + idempotency purchaseId; server strictly reads identity & wallet ledger.
       const res = await fetch('/api/shop/purchase', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSession.token}`,
+        },
         body: JSON.stringify({
           itemId: confirmItem.id,
           purchaseId,
-          balance: bal,
         }),
       });
       const data = (await res.json()) as {
@@ -104,14 +157,25 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         item?: ShopCatalogItem;
         newBalance?: number;
         currency?: 'ghost_cores' | 'diamonds';
+        wallet?: { diamonds: number; ghostCores: number };
+        ownedTitles?: string[];
+        ownedDyes?: string[];
+        inventory?: Record<string, number>;
       };
       if (!res.ok || !data.ok || !data.item || typeof data.newBalance !== 'number' || !data.currency) {
         setError(data.error || 'Purchase rejected by server.');
       } else {
+        if (data.wallet) setServerWallet(data.wallet);
+        if (Array.isArray(data.ownedTitles)) setServerTitles(data.ownedTitles);
+        if (Array.isArray(data.ownedDyes)) setServerDyes(data.ownedDyes);
         onPurchaseSettled({
           item: data.item,
           newBalance: data.newBalance,
           currency: data.currency,
+          wallet: data.wallet,
+          ownedTitles: data.ownedTitles,
+          ownedDyes: data.ownedDyes,
+          inventory: data.inventory,
         });
         setNotice(`Purchased ${data.item.name} (${data.item.price} ${data.currency === 'diamonds' ? 'Diamonds' : 'Ghost Cores'}).`);
       }
@@ -129,13 +193,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     <HorrorModalShell
       ariaLabel="Supply and Cosmetic Shop"
       title="Quartermaster Shop"
-      subtitle="Server-validated pricing in Diamonds or Ghost Cores."
+      subtitle={
+        authSession
+          ? `Verified server ledger for ${authSession.user.username}.`
+          : 'Sign in required to purchase from the server-verified ledger.'
+      }
       maxWidthClass="max-w-3xl"
       onClose={onClose}
       headerRight={
         <div className="hidden items-center gap-1.5 sm:flex">
-          <HorrorCurrencyBadge currency="diamonds" amount={save.diamondWallet} />
-          <HorrorCurrencyBadge currency="ghost_cores" amount={save.ghostCores} />
+          <HorrorCurrencyBadge currency="diamonds" amount={activeDiamonds} />
+          <HorrorCurrencyBadge currency="ghost_cores" amount={activeGhostCores} />
         </div>
       }
     >
@@ -168,9 +236,21 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
       <div className="horror-scroll flex-1 space-y-3 p-4 sm:p-5">
         <div className="flex items-center gap-2 sm:hidden">
-          <HorrorCurrencyBadge currency="diamonds" amount={save.diamondWallet} />
-          <HorrorCurrencyBadge currency="ghost_cores" amount={save.ghostCores} />
+          <HorrorCurrencyBadge currency="diamonds" amount={activeDiamonds} />
+          <HorrorCurrencyBadge currency="ghost_cores" amount={activeGhostCores} />
         </div>
+
+        {!authSession && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/35 bg-[#1c160b] px-3.5 py-2.5 text-xs text-amber-200">
+            <span className="inline-flex items-center gap-2">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              Purchases deduct from your authenticated server wallet (client balance is never trusted).
+            </span>
+            <HorrorButton variant="primary" onClick={onRequestSignIn}>
+              Sign In
+            </HorrorButton>
+          </div>
+        )}
 
         {error && <HorrorStatusBanner kind="error" message={error} onDismiss={() => setError(null)} />}
         {notice && <HorrorStatusBanner kind="success" message={notice} onDismiss={() => setNotice(null)} />}
@@ -220,12 +300,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       </span>
                     ) : (
                       <HorrorButton
-                        variant={affordable ? 'primary' : 'steel'}
-                        disabled={!affordable || buyingId !== null}
+                        variant={authSession && affordable ? 'primary' : 'steel'}
+                        disabled={!authSession || !affordable || buyingId !== null}
                         loading={buyingId === item.id}
                         onClick={() => setConfirmItem(item)}
                       >
-                        {affordable ? 'Purchase' : 'Need Funds'}
+                        {!authSession ? 'Sign In' : affordable ? 'Purchase' : 'Need Funds'}
                       </HorrorButton>
                     )}
                   </div>

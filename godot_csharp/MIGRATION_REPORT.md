@@ -17,9 +17,9 @@ Verified directly against the workspace filesystem and installed tools:
 | Area | Actual Files on Disk | Language | Role | Status |
 |---|---|---|---|---|
 | Backend & Multiplayer | `server.ts` | TypeScript (Node.js) | Express API, WebSocket 4-player rooms, WebRTC voice relay, extraction settlement validation | Active (in-memory rooms; local JSON leaderboard) |
-| Live 3D Engine | `src/game/*.ts` (21 files) + `src/game/map/*` (11 files) | TypeScript + Three.js | Bangladesh open world, Zamindar mansion lobby, BR combat, AI, audio, save, Feni 5km OSM map | Active |
-| UI & HUD | `src/components/*.tsx` (19 files) + `src/App.tsx` | React 19 + TypeScript + Tailwind | Free Fire-style lobby, Custom HUD Editor, 5-tab Settings, TouchControls, Modals | Active |
-| Earlier Unity Scaffold | `unity/Assets/Scripts/**/*.cs` (7 files) | C# (Unity reference) | Preserved untouched | Uncompiled scaffold |
+| Live 3D Engine | `src/game/*.ts` (23 files) + `src/game/map/*` (12 files) | TypeScript + Three.js | Bangladesh open world, Padma riverside lobby, BR combat, AI, audio, save, Feni 5km OSM map | Active |
+| UI & HUD | `src/components/**/*.tsx` (24 files) + `src/App.tsx` | React 19 + TypeScript + Tailwind | Free Fire-style lobby, Custom HUD Editor, 5-tab Settings, TouchControls, Modals | Active |
+| Earlier Unity Scaffold | `unity/Assets/**/*.cs` (10 files) | C# (Unity reference) | Preserved untouched (`Models/feni_hero_survivor.glb` + 7 textures included) | Uncompiled scaffold |
 | Godot 4 .NET Scaffold | `godot_csharp/Scripts/**/*.cs` (9 files) | C# (.NET 8 / Godot 4.3) | Consolidated interface & system blueprint | Uncompiled scaffold |
 
 ## 3. Actual C# Files Present in `/godot_csharp/Scripts/` (9 Files)
