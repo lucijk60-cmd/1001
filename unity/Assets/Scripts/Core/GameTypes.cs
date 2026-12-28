@@ -136,9 +136,9 @@ namespace DontLookBehind.Core
             {
                 id = "vex", displayName = "Vex Morales", role = "Exorcist Hunter",
                 skillName = "Ward Pulse", skillCooldown = 18f,
-                coatColor = new Color32(0x26, 0x32, 0x3f, 255),
+                coatColor = new Color32(0xb3, 0x9f, 0x8d, 255),
                 accentColor = new Color32(0x22, 0xd3, 0xee, 255),
-                skinColor = new Color32(0xb0, 0x8d, 0x76, 255),
+                skinColor = new Color32(0xc2, 0x8d, 0x76, 255),
                 baseHpBonus = 0f, baseSpeedBonus = 0.04f, unlockCostCores = 0
             },
             new CharacterDef

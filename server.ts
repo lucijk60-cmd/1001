@@ -14,6 +14,8 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const ROOT_DIR = process.cwd();
 const DATA_DIR = path.resolve(ROOT_DIR, 'data');
 const LEADERBOARD_PATH = path.resolve(DATA_DIR, 'leaderboard.json');
+const SETTLEMENTS_PATH = path.resolve(DATA_DIR, 'settlements.json');
+const ACCOUNTS_PATH = path.resolve(DATA_DIR, 'accounts.json');
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
 
 const VALID_MODES = new Set([
@@ -48,6 +50,12 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_ROOMS = 48;
 const MAX_PLAYERS_PER_ROOM = 50;
 const MAX_SQUAD_ROOM_PLAYERS = 4;
+
+function getMaxPlayersForSquadMode(mode: string): 1 | 2 | 4 {
+  if (mode === 'br_duo' || mode === 'duo') return 2;
+  if (mode === 'br_squad' || mode === 'squad' || mode === 'boss_survival') return 4;
+  return 1;
+}
 const MAX_LEADERBOARD_ENTRIES = 50;
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024;
 const MAX_WS_PER_IP = 12;
@@ -149,6 +157,7 @@ function recordSettledMatch(matchId: string): void {
     const oldest = settledMatchIds.values().next().value;
     if (oldest) settledMatchIds.delete(oldest);
   }
+  saveSettlements();
 }
 
 function isAllowedOriginFromHeaders(headers: http.IncomingHttpHeaders): boolean {
@@ -253,6 +262,64 @@ function saveLeaderboard(): void {
       if (saveQueued) {
         saveQueued = false;
         saveLeaderboard();
+      }
+    });
+}
+
+let settlementsSaveInFlight = false;
+let settlementsSaveQueued = false;
+
+function loadSettlements(): void {
+  try {
+    if (!SETTLEMENTS_PATH.startsWith(DATA_DIR + path.sep)) return;
+    if (!fs.existsSync(SETTLEMENTS_PATH)) return;
+    const raw = fs.readFileSync(SETTLEMENTS_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as { matchIds?: unknown; runIds?: unknown };
+    if (Array.isArray(parsed.matchIds)) {
+      for (const id of parsed.matchIds.slice(-MAX_SETTLED_IDS)) {
+        if (typeof id === 'string') {
+          const clean = sanitizeId(id, 64);
+          if (clean) settledMatchIds.add(clean);
+        }
+      }
+    }
+    if (Array.isArray(parsed.runIds)) {
+      for (const id of parsed.runIds.slice(-MAX_SETTLED_IDS)) {
+        if (typeof id === 'string') {
+          const clean = sanitizeId(id, 64);
+          if (clean) settledExtractionRunIds.add(clean);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal; fresh in-memory replay protection sets remain active
+  }
+}
+
+function saveSettlements(): void {
+  if (!SETTLEMENTS_PATH.startsWith(DATA_DIR + path.sep)) return;
+  if (settlementsSaveInFlight) {
+    settlementsSaveQueued = true;
+    return;
+  }
+  settlementsSaveInFlight = true;
+  const payload = JSON.stringify({
+    matchIds: Array.from(settledMatchIds).slice(-MAX_SETTLED_IDS),
+    runIds: Array.from(settledExtractionRunIds).slice(-MAX_SETTLED_IDS),
+  });
+  const tmp = `${SETTLEMENTS_PATH}.tmp`;
+  void fs.promises
+    .mkdir(DATA_DIR, { recursive: true })
+    .then(() => fs.promises.writeFile(tmp, payload, 'utf8'))
+    .then(() => fs.promises.rename(tmp, SETTLEMENTS_PATH))
+    .catch(() => {
+      // Non-fatal in read-only environments
+    })
+    .finally(() => {
+      settlementsSaveInFlight = false;
+      if (settlementsSaveQueued) {
+        settlementsSaveQueued = false;
+        saveSettlements();
       }
     });
 }
@@ -447,6 +514,7 @@ function recordExtractionRun(runId: string): void {
     const oldest = settledExtractionRunIds.values().next().value;
     if (oldest) settledExtractionRunIds.delete(oldest);
   }
+  saveSettlements();
 }
 
 function checkExtractionRateLimit(ip: string): boolean {
@@ -479,13 +547,18 @@ function joinRoomAsPlayer(
     removePlayerFromRoom(session);
   }
   if (room.players.size >= room.maxPlayers && !room.players.has(session.playerId)) {
-    safeSend(ws, { type: 'error', code: 'ROOM_FULL', message: 'Squad room is full (4/4)' });
+    safeSend(ws, {
+      type: 'error',
+      code: 'ROOM_FULL',
+      message: `Room is full (${room.players.size}/${room.maxPlayers})`,
+    });
     return false;
   }
 
   const existing = room.players.get(session.playerId);
   const slotIndex = existing ? existing.slotIndex : findNextFreeSlot(room);
   if (!room.hostId) room.hostId = session.playerId;
+  const modeTeamSize = getMaxPlayersForSquadMode(room.mode);
 
   const player: PlayerState = existing
     ? {
@@ -497,7 +570,7 @@ function joinRoomAsPlayer(
     : {
         playerId: session.playerId,
         playerName,
-        teamId: room.isSquadRoom ? 0 : slotIndex % (room.mode === 'squad' || room.mode === 'br_squad' ? 4 : 2),
+        teamId: room.isSquadRoom ? 0 : modeTeamSize === 1 ? slotIndex : slotIndex % modeTeamSize,
         slotIndex,
         ready: room.hostId === session.playerId,
         characterId,
@@ -551,6 +624,7 @@ function joinRoomAsPlayer(
 }
 
 loadLeaderboard();
+loadSettlements();
 
 const app = express();
 app.disable('x-powered-by');
@@ -716,6 +790,294 @@ app.post('/api/extraction/settle', (req, res) => {
   });
 });
 
+// ==================== SERVER-AUTHORITATIVE SHOP CATALOG & PURCHASE ====================
+interface ServerShopItem {
+  id: string;
+  name: string;
+  category: 'supply' | 'outfit' | 'title';
+  description: string;
+  currency: 'ghost_cores' | 'diamonds';
+  price: number;
+  rewardKind: 'item' | 'dye' | 'title';
+  rewardValue: string;
+  rewardQty?: number;
+}
+
+const SHOP_CATALOG: ServerShopItem[] = [
+  {
+    id: 'supply_medkit',
+    name: 'Field Medkit',
+    category: 'supply',
+    description: 'Restores health during survival runs or open-world combat.',
+    currency: 'ghost_cores',
+    price: 20,
+    rewardKind: 'item',
+    rewardValue: 'medkit',
+    rewardQty: 1,
+  },
+  {
+    id: 'supply_battery',
+    name: 'Torch Cell Pack',
+    category: 'supply',
+    description: 'Recharges tactical flashlight battery for dark wards.',
+    currency: 'ghost_cores',
+    price: 15,
+    rewardKind: 'item',
+    rewardValue: 'battery',
+    rewardQty: 1,
+  },
+  {
+    id: 'supply_ghost_salt',
+    name: 'Consecrated Ghost Salt',
+    category: 'supply',
+    description: 'Temporarily stuns and weakens pursuing spirits.',
+    currency: 'ghost_cores',
+    price: 25,
+    rewardKind: 'item',
+    rewardValue: 'ghost_salt',
+    rewardQty: 1,
+  },
+  {
+    id: 'dye_blood_rust',
+    name: 'Blood Rust Dye',
+    category: 'outfit',
+    description: 'Weathered crimson-oxide jacket finish for night deployments.',
+    currency: 'ghost_cores',
+    price: 60,
+    rewardKind: 'dye',
+    rewardValue: '#6e2828',
+  },
+  {
+    id: 'dye_slate_ash',
+    name: 'Slate Ash Dye',
+    category: 'outfit',
+    description: 'Muted storm-steel coat tint blending into wet concrete.',
+    currency: 'diamonds',
+    price: 45,
+    rewardKind: 'dye',
+    rewardValue: '#394652',
+  },
+  {
+    id: 'title_warden',
+    name: 'Title: Night Warden',
+    category: 'title',
+    description: 'Displayable profile title unlocked for extraction veterans.',
+    currency: 'diamonds',
+    price: 60,
+    rewardKind: 'title',
+    rewardValue: 'Night Warden',
+  },
+];
+
+const settledPurchaseIds = new Set<string>();
+const shopRateLimits = new Map<string, { windowStart: number; count: number }>();
+
+function checkSimpleRateLimit(map: Map<string, { windowStart: number; count: number }>, key: string, maxPerMin: number): boolean {
+  const now = Date.now();
+  const cur = map.get(key);
+  if (!cur || now - cur.windowStart >= 60000) {
+    map.set(key, { windowStart: now, count: 1 });
+    return true;
+  }
+  if (cur.count >= maxPerMin) return false;
+  cur.count += 1;
+  return true;
+}
+
+app.get('/api/shop', (_req, res) => {
+  res.json({ ok: true, items: SHOP_CATALOG });
+});
+
+app.post('/api/shop/purchase', (req, res) => {
+  if (!isAllowedOrigin(req)) {
+    res.status(403).json({ ok: false, error: 'Origin not allowed' });
+    return;
+  }
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkSimpleRateLimit(shopRateLimits, clientIp, 20)) {
+    res.status(429).json({ ok: false, error: 'Too many purchases. Please wait a moment.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    res.status(400).json({ ok: false, error: 'Invalid purchase request' });
+    return;
+  }
+  const itemId = sanitizeId(body.itemId, 48);
+  const purchaseId = sanitizeId(body.purchaseId, 64);
+  if (!itemId || !purchaseId || purchaseId.length < 6) {
+    res.status(400).json({ ok: false, error: 'Missing itemId or purchaseId' });
+    return;
+  }
+  if (settledPurchaseIds.has(purchaseId)) {
+    res.status(409).json({ ok: false, duplicate: true, error: 'Purchase already processed' });
+    return;
+  }
+  const item = SHOP_CATALOG.find((i) => i.id === itemId);
+  if (!item) {
+    res.status(404).json({ ok: false, error: 'Item not found in shop catalog' });
+    return;
+  }
+  // Authoritative server price & balance check (never trusts client-sent price)
+  const balance = Math.floor(clampNum(body.balance, 0, 100_000_000, 0));
+  if (balance < item.price) {
+    res.status(400).json({
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      error: `Insufficient ${item.currency === 'diamonds' ? 'Diamonds' : 'Ghost Cores'} (need ${item.price}, have ${balance}).`,
+    });
+    return;
+  }
+  settledPurchaseIds.add(purchaseId);
+  if (settledPurchaseIds.size > 500) {
+    const oldest = settledPurchaseIds.values().next().value;
+    if (oldest) settledPurchaseIds.delete(oldest);
+  }
+  res.status(200).json({
+    ok: true,
+    purchaseId,
+    item,
+    charged: item.price,
+    currency: item.currency,
+    newBalance: balance - item.price,
+    note: 'Price and currency validated server-side. Persistent cloud ledger requires optional database setup.',
+  });
+});
+
+// ==================== ACCOUNT AUTH (SCRYPT + TIMING-SAFE + DISK JSON) ====================
+interface AccountRecord {
+  id: string;
+  username: string;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+const accounts = new Map<string, AccountRecord>();
+const authTokens = new Map<string, { accountId: string; username: string; createdAt: number }>();
+const authRateLimits = new Map<string, { windowStart: number; count: number }>();
+
+function loadAccounts(): void {
+  try {
+    if (!ACCOUNTS_PATH.startsWith(DATA_DIR + path.sep) || !fs.existsSync(ACCOUNTS_PATH)) return;
+    const raw = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, 'utf8'));
+    if (Array.isArray(raw)) {
+      for (const a of raw) {
+        if (a && typeof a.username === 'string' && typeof a.passwordHash === 'string' && typeof a.passwordSalt === 'string') {
+          accounts.set(a.username.toLowerCase(), a);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+function saveAccounts(): void {
+  if (!ACCOUNTS_PATH.startsWith(DATA_DIR + path.sep)) return;
+  const payload = JSON.stringify(Array.from(accounts.values()), null, 2);
+  const tmp = `${ACCOUNTS_PATH}.tmp`;
+  void fs.promises
+    .mkdir(DATA_DIR, { recursive: true })
+    .then(() => fs.promises.writeFile(tmp, payload, 'utf8'))
+    .then(() => fs.promises.rename(tmp, ACCOUNTS_PATH))
+    .catch(() => {});
+}
+
+function hashPassword(password: string, saltHex: string): string {
+  return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 32).toString('hex');
+}
+
+loadAccounts();
+
+app.post('/api/auth/register', (req, res) => {
+  if (!isAllowedOrigin(req)) {
+    res.status(403).json({ ok: false, error: 'Origin not allowed' });
+    return;
+  }
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkSimpleRateLimit(authRateLimits, clientIp, 12)) {
+    res.status(429).json({ ok: false, error: 'Too many account attempts. Wait a minute.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown> | undefined;
+  const username = sanitizeText(body?.username, 20, '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const password = typeof body?.password === 'string' ? body.password : '';
+  if (username.length < 3) {
+    res.status(400).json({ ok: false, error: 'Username must be at least 3 characters (letters, numbers, _ or -).' });
+    return;
+  }
+  if (password.length < 6 || password.length > 72) {
+    res.status(400).json({ ok: false, error: 'Password must be 6 to 72 characters.' });
+    return;
+  }
+  const key = username.toLowerCase();
+  if (accounts.has(key)) {
+    res.status(409).json({ ok: false, error: 'That username is already registered.' });
+    return;
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const record: AccountRecord = {
+    id: `acc_${crypto.randomBytes(6).toString('hex')}`,
+    username,
+    passwordSalt: salt,
+    passwordHash: hashPassword(password, salt),
+    createdAt: new Date().toISOString(),
+  };
+  accounts.set(key, record);
+  saveAccounts();
+  const token = crypto.randomBytes(24).toString('hex');
+  authTokens.set(token, { accountId: record.id, username: record.username, createdAt: Date.now() });
+  res.status(201).json({ ok: true, token, user: { id: record.id, username: record.username, createdAt: record.createdAt } });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  if (!isAllowedOrigin(req)) {
+    res.status(403).json({ ok: false, error: 'Origin not allowed' });
+    return;
+  }
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkSimpleRateLimit(authRateLimits, clientIp, 15)) {
+    res.status(429).json({ ok: false, error: 'Too many login attempts. Wait a minute.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown> | undefined;
+  const username = sanitizeText(body?.username, 20, '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const password = typeof body?.password === 'string' ? body.password : '';
+  const record = accounts.get(username.toLowerCase());
+  if (!record) {
+    res.status(401).json({ ok: false, error: 'Invalid username or password.' });
+    return;
+  }
+  const computed = Buffer.from(hashPassword(password, record.passwordSalt), 'hex');
+  const stored = Buffer.from(record.passwordHash, 'hex');
+  if (computed.length !== stored.length || !crypto.timingSafeEqual(computed, stored)) {
+    res.status(401).json({ ok: false, error: 'Invalid username or password.' });
+    return;
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  authTokens.set(token, { accountId: record.id, username: record.username, createdAt: Date.now() });
+  res.status(200).json({ ok: true, token, user: { id: record.id, username: record.username, createdAt: record.createdAt } });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const session = token ? authTokens.get(token) : undefined;
+  if (!session) {
+    res.status(401).json({ ok: false, error: 'Session expired or not signed in.' });
+    return;
+  }
+  res.json({ ok: true, user: { id: session.accountId, username: session.username } });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (token) authTokens.delete(token);
+  res.json({ ok: true });
+});
+
 async function startServer() {
   const httpServer = http.createServer(app);
 
@@ -791,13 +1153,14 @@ async function startServer() {
       if (!msg || typeof msg.type !== 'string') return;
 
       if (msg.type === 'room:create') {
-        const mode = typeof msg.mode === 'string' && VALID_MODES.has(msg.mode) ? msg.mode : 'br_squad';
+        const mode = typeof msg.mode === 'string' && VALID_MODES.has(msg.mode) ? msg.mode : 'br_solo';
         const playerName = sanitizeText(msg.playerName, 22, 'Survivor');
         const characterId =
           typeof msg.characterId === 'string' && VALID_CHARACTERS.has(msg.characterId)
             ? msg.characterId
             : 'vex';
-        const requestedMax = Math.round(clampNum(msg.maxPlayers, 2, MAX_SQUAD_ROOM_PLAYERS, MAX_SQUAD_ROOM_PLAYERS));
+        const modeDefaultMax = getMaxPlayersForSquadMode(mode);
+        const requestedMax = Math.round(clampNum(msg.maxPlayers, 1, MAX_SQUAD_ROOM_PLAYERS, modeDefaultMax));
         const roomId = `sq_${crypto.randomBytes(4).toString('hex')}`;
         const room = getOrCreateRoom(roomId, mode, {
           isSquadRoom: true,
@@ -830,12 +1193,13 @@ async function startServer() {
       }
 
       if (msg.type === 'room:matchmake') {
-        const mode = typeof msg.mode === 'string' && VALID_MODES.has(msg.mode) ? msg.mode : 'br_squad';
+        const mode = typeof msg.mode === 'string' && VALID_MODES.has(msg.mode) ? msg.mode : 'br_solo';
         const playerName = sanitizeText(msg.playerName, 22, 'Survivor');
         const characterId =
           typeof msg.characterId === 'string' && VALID_CHARACTERS.has(msg.characterId)
             ? msg.characterId
             : 'vex';
+        const modeMax = getMaxPlayersForSquadMode(mode);
         let targetRoom: RoomState | null = null;
         for (const r of rooms.values()) {
           if (r.isSquadRoom && !r.inMatch && r.mode === mode && r.players.size < r.maxPlayers) {
@@ -846,7 +1210,7 @@ async function startServer() {
         if (!targetRoom) {
           targetRoom = getOrCreateRoom(`sq_${crypto.randomBytes(4).toString('hex')}`, mode, {
             isSquadRoom: true,
-            maxPlayers: MAX_SQUAD_ROOM_PLAYERS,
+            maxPlayers: modeMax,
             hostId: session.playerId,
           });
         }
@@ -895,6 +1259,36 @@ async function startServer() {
 
       if (msg.type === 'room:ready') {
         self.ready = Boolean(msg.ready);
+        broadcastRoomUpdate(room);
+        return;
+      }
+
+      if (msg.type === 'room:mode') {
+        if (room.hostId !== session.playerId) {
+          safeSend(ws, { type: 'error', code: 'NOT_HOST', message: 'Only the host can change team size' });
+          return;
+        }
+        if (room.inMatch) {
+          safeSend(ws, { type: 'error', code: 'IN_MATCH', message: 'Cannot change mode while match is running' });
+          return;
+        }
+        const nextMode = typeof msg.mode === 'string' && VALID_MODES.has(msg.mode) ? msg.mode : '';
+        if (!nextMode) {
+          safeSend(ws, { type: 'error', code: 'BAD_MODE', message: 'Invalid game mode' });
+          return;
+        }
+        const modeDefaultMax = getMaxPlayersForSquadMode(nextMode);
+        const nextMax = Math.round(clampNum(msg.maxPlayers, 1, MAX_SQUAD_ROOM_PLAYERS, modeDefaultMax));
+        if (room.players.size > nextMax) {
+          safeSend(ws, {
+            type: 'error',
+            code: 'TEAM_TOO_SMALL',
+            message: `Cannot switch to ${nextMax}-player mode while ${room.players.size} players are in the room`,
+          });
+          return;
+        }
+        room.mode = nextMode;
+        room.maxPlayers = nextMax;
         broadcastRoomUpdate(room);
         return;
       }

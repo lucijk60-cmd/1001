@@ -1,7 +1,14 @@
-import React from 'react';
-import { X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Backpack } from 'lucide-react';
 import { ITEM_CATALOG } from '../game/constants';
 import type { ItemId, SaveData } from '../game/types';
+import {
+  HorrorButton,
+  HorrorCurrencyBadge,
+  HorrorEmptyState,
+  HorrorModalShell,
+  HorrorTabButton,
+} from './ui/HorrorUI';
 
 interface InventoryModalProps {
   save: SaveData;
@@ -17,6 +24,8 @@ const CRAFT_COSTS: Record<'medkit' | 'battery' | 'ghost_salt', number> = {
   ghost_salt: 25,
 };
 
+type InventoryCategory = 'all' | 'owned' | string;
+
 export const InventoryModal: React.FC<InventoryModalProps> = ({
   save,
   inRun,
@@ -24,41 +33,59 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onUseItem,
   onCraftSupply,
 }) => {
-  const itemIds = Object.keys(ITEM_CATALOG) as ItemId[];
+  const [filter, setFilter] = useState<InventoryCategory>('all');
+  const allItemIds = Object.keys(ITEM_CATALOG) as ItemId[];
+  const categories = Array.from(new Set(allItemIds.map((id) => ITEM_CATALOG[id].category)));
+
+  const filteredIds = allItemIds.filter((id) => {
+    if (filter === 'all') return true;
+    if (filter === 'owned') return (save.inventory[id] ?? 0) > 0;
+    return ITEM_CATALOG[id].category === filter;
+  });
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Inventory and Equipment"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-6"
-    >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col border border-white/15 bg-[#0b0e13]">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
-          <div>
-            <h2 className="font-display text-lg font-semibold tracking-wide text-[#eceef2]">
-              Inventory & Equipment
-            </h2>
-            <p className="mt-0.5 text-xs text-[#9aa3b2] font-mono-num">
-              Ghost Cores: {save.ghostCores} · Diamond Wallet: {save.diamondWallet}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close inventory"
-            className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <HorrorModalShell
+      ariaLabel="Inventory and Equipment"
+      title="Inventory"
+      subtitle="Supplies and field gear carried across runs"
+      maxWidthClass="max-w-3xl"
+      onClose={onClose}
+      headerRight={
+        <div className="hidden items-center gap-1.5 sm:flex">
+          <HorrorCurrencyBadge currency="ghost_cores" amount={save.ghostCores} />
+          <HorrorCurrencyBadge currency="diamonds" amount={save.diamondWallet} />
         </div>
+      }
+    >
+      <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#080a0e] px-4 py-2">
+        <HorrorTabButton active={filter === 'all'} onClick={() => setFilter('all')}>
+          All
+        </HorrorTabButton>
+        <HorrorTabButton active={filter === 'owned'} onClick={() => setFilter('owned')}>
+          Owned
+        </HorrorTabButton>
+        {categories.map((cat) => (
+          <HorrorTabButton key={cat} active={filter === cat} onClick={() => setFilter(cat)}>
+            {cat}
+          </HorrorTabButton>
+        ))}
+      </div>
 
-        <div className="horror-scroll flex-1 p-5 space-y-4">
+      <div className="horror-scroll flex-1 p-4 sm:p-5">
+        {filteredIds.length === 0 ? (
+          <HorrorEmptyState
+            icon={<Backpack className="h-6 w-6" />}
+            title="No items in this category"
+            description="Complete matches, loot St. Jude Hospital, or craft supplies using Ghost Cores."
+            action={
+              <HorrorButton variant="steel" onClick={() => setFilter('all')}>
+                View All Items
+              </HorrorButton>
+            }
+          />
+        ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {itemIds.map((id) => {
+            {filteredIds.map((id) => {
               const def = ITEM_CATALOG[id];
               const qty = save.inventory[id] ?? 0;
               const isCraftable = id === 'medkit' || id === 'battery' || id === 'ghost_salt';
@@ -71,52 +98,44 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 >
                   <div>
                     <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-white">{def.name}</h3>
-                      <span className="font-mono-num text-xs text-[#cbd5e1]">x{qty}</span>
+                      <h3 className="text-sm font-semibold text-[#eceef2]">{def.name}</h3>
+                      <span className="font-mono-num text-xs tabular-nums text-[#cbd5e1]">x{qty}</span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-[#7c8798] capitalize">
                       {def.category}
                     </div>
-                    <p className="mt-2 text-xs text-[#9aa3b2]">{def.description}</p>
+                    <p className="mt-2 text-xs leading-relaxed text-[#9aa3b2]">{def.description}</p>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
                     {def.usableInRun && isCraftable && (
-                      <button
-                        type="button"
+                      <HorrorButton
+                        variant={inRun && qty > 0 ? 'primary' : 'ghost'}
                         disabled={!inRun || qty <= 0}
                         onClick={() => onUseItem(id)}
-                        className={`px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                          inRun && qty > 0
-                            ? 'bg-[#c23030] text-white hover:bg-[#a82626]'
-                            : 'bg-white/5 text-[#687385] cursor-not-allowed'
-                        }`}
+                        className="min-h-[34px] px-3 py-1.5 text-[11px]"
                       >
                         {inRun ? 'Use Now' : 'In Run Only'}
-                      </button>
+                      </HorrorButton>
                     )}
 
                     {isCraftable && (
-                      <button
-                        type="button"
+                      <HorrorButton
+                        variant="steel"
                         disabled={save.ghostCores < craftCost}
                         onClick={() => onCraftSupply(id)}
-                        className={`px-3 py-1.5 text-xs font-medium border transition-colors whitespace-nowrap font-mono-num ${
-                          save.ghostCores >= craftCost
-                            ? 'border-[#47c1d6]/60 text-[#7fe4f2] hover:bg-[#0f2930]'
-                            : 'border-white/10 text-[#687385] cursor-not-allowed'
-                        }`}
+                        className="min-h-[34px] px-3 py-1.5 font-mono-num text-[11px]"
                       >
                         Buy ({craftCost} Cores)
-                      </button>
+                      </HorrorButton>
                     )}
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
+        )}
       </div>
-    </div>
+    </HorrorModalShell>
   );
 };

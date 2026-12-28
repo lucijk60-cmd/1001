@@ -358,9 +358,9 @@ export function buildHumanoidRig(
     metalness: 0.0,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: outfit.jacket === 'casual_tee' ? 0x35363d : 0x1e2328,
+    color: outfit.jacket === 'casual_tee' ? 0x3b3835 : 0x1e2328,
     bumpMap: getFabricBump(),
-    bumpScale: 0.006,
+    bumpScale: 0.0065,
     roughness: 0.9,
     metalness: 0.02,
   });
@@ -591,20 +591,32 @@ export function buildHumanoidRig(
     tacticalTrim.push(strap);
   });
 
-  // Contoured matte black backpack shoulder straps for clean casual hero outfit
+  // Contoured padded ribbed MOLLE backpack shoulder straps (matches FRONT/HERO reference)
   [-0.118, 0.118].forEach((x) => {
-    const bStrapF = new THREE.Mesh(makeRoundedBox(0.036, 0.285, 0.018, 0.006), matteBlackPackMat);
+    const bStrapF = new THREE.Mesh(makeRoundedBox(0.038, 0.29, 0.018, 0.006), matteBlackPackMat);
     bStrapF.position.set(x, 0.155, -0.144);
     bStrapF.rotation.z = x * 0.36;
     bStrapF.rotation.x = -0.06;
-    const bStrapTop = new THREE.Mesh(makeRoundedBox(0.042, 0.026, 0.21, 0.006), matteBlackPackMat);
+    const bStrapTop = new THREE.Mesh(makeRoundedBox(0.044, 0.026, 0.215, 0.006), matteBlackPackMat);
     bStrapTop.position.set(x * 0.98, 0.278, -0.01);
     bStrapTop.rotation.z = x < 0 ? 0.16 : -0.16;
-    const bStrapPad = new THREE.Mesh(makeRoundedBox(0.044, 0.15, 0.024, 0.007), matteBlackPackMat);
-    bStrapPad.position.set(x * 1.03, 0.195, -0.152);
+    const bStrapPad = new THREE.Mesh(makeRoundedBox(0.046, 0.165, 0.024, 0.007), matteBlackPackMat);
+    bStrapPad.position.set(x * 1.03, 0.192, -0.152);
     bStrapPad.rotation.z = x * 0.34;
     chest.add(bStrapF, bStrapTop, bStrapPad);
     heroPackStraps.push(bStrapF, bStrapTop, bStrapPad);
+    // Horizontal webbing loops & sternum buckle ring along padded shoulder strap
+    for (let w = 0; w < 3; w++) {
+      const loop = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.009, 0.008), gearMat);
+      loop.position.set(x * (1.03 - w * 0.02), 0.23 - w * 0.048, -0.165);
+      loop.rotation.z = x * 0.34;
+      chest.add(loop);
+      heroPackStraps.push(loop);
+    }
+    const dRing = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0024, 6, 10), gearMat);
+    dRing.position.set(x * 0.96, 0.118, -0.162);
+    chest.add(dRing);
+    heroPackStraps.push(dRing);
   });
 
   // Tactical Vest Overlay (beveled realistic plate carrier instead of boxy slab)
@@ -666,23 +678,44 @@ export function buildHumanoidRig(
   backpackField.add(packShell, bedroll);
   chest.add(backpackField);
 
-  // Clean matte black urban survivor backpack (matches hero reference sheet)
+  // Detailed matte black tactical MOLLE backpack (matches BACK VIEW & DETAILS panel)
   const backpackHero = new THREE.Group();
-  const hPackMain = new THREE.Mesh(makeRoundedBox(0.275, 0.355, 0.125, 0.028), matteBlackPackMat);
-  hPackMain.position.set(0, 0.125, 0.195);
+  const hPackMain = new THREE.Mesh(makeRoundedBox(0.278, 0.365, 0.128, 0.028), matteBlackPackMat);
+  hPackMain.position.set(0, 0.125, 0.196);
   hPackMain.castShadow = true;
-  const hPackOuter = new THREE.Mesh(makeRoundedBox(0.225, 0.19, 0.052, 0.018), matteBlackPackMat);
-  hPackOuter.position.set(0, 0.068, 0.258);
-  const hPackHandle = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 14, Math.PI), matteBlackPackMat);
-  hPackHandle.position.set(0, 0.305, 0.185);
-  const hPackBuckle = new THREE.Mesh(makeRoundedBox(0.23, 0.016, 0.022, 0.004), gearMat);
-  hPackBuckle.position.set(0, 0.17, 0.268);
-  [-0.14, 0.14].forEach((px) => {
-    const sidePocket = new THREE.Mesh(makeRoundedBox(0.034, 0.13, 0.088, 0.01), matteBlackPackMat);
-    sidePocket.position.set(px, 0.055, 0.198);
-    backpackHero.add(sidePocket);
+  const hPackTopPocket = new THREE.Mesh(makeRoundedBox(0.225, 0.115, 0.046, 0.014), matteBlackPackMat);
+  hPackTopPocket.position.set(0, 0.222, 0.258);
+  const hPackOuter = new THREE.Mesh(makeRoundedBox(0.232, 0.17, 0.056, 0.016), matteBlackPackMat);
+  hPackOuter.position.set(0, 0.062, 0.262);
+  const hPackHandle = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.0085, 8, 14, Math.PI), matteBlackPackMat);
+  hPackHandle.position.set(0, 0.312, 0.188);
+  const hPackZip = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.008, 0.008), gearMat);
+  hPackZip.position.set(0, 0.258, 0.283);
+  backpackHero.add(hPackMain, hPackTopPocket, hPackOuter, hPackHandle, hPackZip);
+
+  // 4 rows of horizontal MOLLE webbing across back pockets
+  for (let row = 0; row < 4; row++) {
+    const ry = 0.012 + row * 0.042;
+    const webbing = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.014, 0.01), gearMat);
+    webbing.position.set(0, ry, 0.292);
+    backpackHero.add(webbing);
+  }
+  // Dual vertical compression straps + side-release buckles
+  [-0.085, 0.085].forEach((sx) => {
+    const vStrap = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.34, 0.012), matteBlackPackMat);
+    vStrap.position.set(sx, 0.128, 0.288);
+    const vBuckle = new THREE.Mesh(makeRoundedBox(0.026, 0.028, 0.018, 0.003), gearMat);
+    vBuckle.position.set(sx, 0.165, 0.295);
+    backpackHero.add(vStrap, vBuckle);
   });
-  backpackHero.add(hPackMain, hPackOuter, hPackHandle, hPackBuckle);
+  // Side cinch pockets + horizontal straps
+  [-0.145, 0.145].forEach((px) => {
+    const sidePocket = new THREE.Mesh(makeRoundedBox(0.036, 0.14, 0.094, 0.01), matteBlackPackMat);
+    sidePocket.position.set(px, 0.06, 0.198);
+    const sideStrap = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.014, 0.105), gearMat);
+    sideStrap.position.set(px, 0.19, 0.2);
+    backpackHero.add(sidePocket, sideStrap);
+  });
   chest.add(backpackHero);
 
   const backpackAssault = new THREE.Group();
@@ -1150,37 +1183,54 @@ export function buildHumanoidRig(
     elbow.add(cuff);
     tacticalTrim.push(cuff);
 
-    // Detailed matte black tactical wristwatch on left wrist (matches reference detail callout)
+    // Rugged octagonal G-Shock-style matte black wristwatch on LEFT wrist + slim band on RIGHT wrist
     if (side === -1) {
       const wg = new THREE.Group();
       const strap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.0355, 0.0365, 0.024, 16),
+        new THREE.CylinderGeometry(0.036, 0.037, 0.026, 16),
         matteBlackPackMat
       );
       strap.position.y = -0.228;
       const caseBody = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.022, 0.023, 0.015, 16),
-        new THREE.MeshStandardMaterial({ color: 0x16171c, roughness: 0.35, metalness: 0.65 })
+        new THREE.CylinderGeometry(0.024, 0.025, 0.017, 8),
+        new THREE.MeshStandardMaterial({ color: 0x15161b, roughness: 0.36, metalness: 0.58 })
       );
       caseBody.rotation.z = Math.PI / 2;
-      caseBody.position.set(-0.034, -0.228, -0.008);
+      caseBody.position.set(-0.035, -0.228, -0.008);
       const bezel = new THREE.Mesh(
-        new THREE.TorusGeometry(0.0185, 0.0032, 8, 16),
-        new THREE.MeshStandardMaterial({ color: 0x454a54, roughness: 0.25, metalness: 0.85 })
+        new THREE.TorusGeometry(0.0195, 0.0036, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x3b4049, roughness: 0.28, metalness: 0.82 })
       );
       bezel.rotation.y = Math.PI / 2;
-      bezel.position.set(-0.041, -0.228, -0.008);
+      bezel.position.set(-0.043, -0.228, -0.008);
       const dial = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.015, 0.015, 0.003, 16),
-        new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.14, metalness: 0.45 })
+        new THREE.CylinderGeometry(0.0155, 0.0155, 0.003, 16),
+        new THREE.MeshStandardMaterial({ color: 0x090a0d, roughness: 0.12, metalness: 0.45 })
       );
       dial.rotation.z = Math.PI / 2;
-      dial.position.set(-0.0405, -0.228, -0.008);
-      const handTick = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.01, 0.0025), brassMat);
-      handTick.position.set(-0.0422, -0.225, -0.008);
-      wg.add(strap, caseBody, bezel, dial, handTick);
+      dial.position.set(-0.0422, -0.228, -0.008);
+      const handTick = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.01, 0.0022), brassMat);
+      handTick.position.set(-0.044, -0.225, -0.008);
+      const handTick2 = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.0022, 0.0085), brassMat);
+      handTick2.position.set(-0.044, -0.228, -0.012);
+      // Side pusher buttons
+      [-0.018, 0.002].forEach((bz) => {
+        const pusher = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.006, 0.006), gearMat);
+        pusher.position.set(-0.037, -0.211, bz);
+        wg.add(pusher);
+      });
+      wg.add(strap, caseBody, bezel, dial, handTick, handTick2);
       elbow.add(wg);
       watchGroup = wg;
+    } else {
+      // Subtle matte dark wristband on right wrist matching hero portrait
+      const rBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.034, 0.035, 0.018, 14),
+        matteBlackPackMat
+      );
+      rBand.position.y = -0.228;
+      elbow.add(rBand);
+      teeTrim.push(rBand);
     }
 
     // Exposed realistic human wrist skin
@@ -1251,13 +1301,18 @@ export function buildHumanoidRig(
     thigh.castShadow = true;
     hip.add(thigh);
 
-    // Cargo pocket + top flap on outer thigh (signature look of hero charcoal-grey cargo pants)
-    const pocket = new THREE.Mesh(makeRoundedBox(0.026, 0.145, 0.102, 0.006), pantsMat);
-    pocket.position.set(side * 0.088, -0.22, 0.0);
-    const pocketFlap = new THREE.Mesh(makeRoundedBox(0.03, 0.032, 0.106, 0.004), pantsMat);
-    pocketFlap.position.set(side * 0.09, -0.156, 0.0);
-    hip.add(pocket, pocketFlap);
-    cargoFlaps.push(pocketFlap);
+    // Pleated cargo pocket + top flap + snap button on outer thigh
+    const pocket = new THREE.Mesh(makeRoundedBox(0.028, 0.155, 0.108, 0.006), pantsMat);
+    pocket.position.set(side * 0.089, -0.222, 0.0);
+    const pocketPleat = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.125, 0.014), pantsMat);
+    pocketPleat.position.set(side * 0.092, -0.23, 0.0);
+    const pocketFlap = new THREE.Mesh(makeRoundedBox(0.032, 0.036, 0.112, 0.004), pantsMat);
+    pocketFlap.position.set(side * 0.092, -0.152, 0.0);
+    const pocketBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.006, 8), gearMat);
+    pocketBtn.rotation.z = Math.PI / 2;
+    pocketBtn.position.set(side * 0.109, -0.158, 0.0);
+    hip.add(pocket, pocketPleat, pocketFlap, pocketBtn);
+    cargoFlaps.push(pocketPleat, pocketFlap, pocketBtn);
 
     const knee = new THREE.Group();
     knee.position.set(0, -0.415, 0);
@@ -1291,22 +1346,32 @@ export function buildHumanoidRig(
     ankle.position.set(0, -0.4, 0);
     knee.add(ankle);
 
-    // Black sneakers/shoes (default hero requirement) or leather tactical boots
-    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.048, 0.085, 14), shoeUpperMat);
-    bootShaft.position.set(0, 0.02, 0.004);
+    // Stacked cargo pant cuff fold resting naturally above the shoe collar
+    const cuffStack = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.012, 8, 16), pantsMat);
+    cuffStack.rotation.x = Math.PI / 2;
+    cuffStack.position.set(0, 0.056, 0.002);
+    ankle.add(cuffStack);
+    cargoFlaps.push(cuffStack);
+
+    // Sleek matte black sneakers/shoes (explicit requirement) or leather tactical boots
+    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.048, 0.082, 14), shoeUpperMat);
+    bootShaft.position.set(0, 0.018, 0.004);
     bootShaft.castShadow = true;
-    const bootBody = new THREE.Mesh(makeRoundedBox(0.094, 0.062, 0.195, 0.014), shoeUpperMat);
+    const bootBody = new THREE.Mesh(makeRoundedBox(0.094, 0.06, 0.195, 0.015), shoeUpperMat);
     bootBody.position.set(0, -0.028, -0.048);
     bootBody.castShadow = true;
     const bootToe = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 10), shoeUpperMat);
-    bootToe.scale.set(0.98, 0.64, 1.18);
+    bootToe.scale.set(0.98, 0.62, 1.18);
     bootToe.position.set(0, -0.036, -0.128);
-    const bootSole = new THREE.Mesh(makeRoundedBox(0.1, 0.024, 0.23, 0.006), shoeSoleMat);
+    const laceTongue = new THREE.Mesh(makeRoundedBox(0.044, 0.016, 0.068, 0.005), shoeSoleMat);
+    laceTongue.position.set(0, 0.004, -0.072);
+    laceTongue.rotation.x = 0.28;
+    const bootSole = new THREE.Mesh(makeRoundedBox(0.102, 0.026, 0.232, 0.007), shoeSoleMat);
     bootSole.position.set(0, -0.062, -0.054);
     // Subtle heel lug
-    const bootHeel = new THREE.Mesh(makeRoundedBox(0.098, 0.018, 0.065, 0.005), shoeSoleMat);
+    const bootHeel = new THREE.Mesh(makeRoundedBox(0.1, 0.018, 0.066, 0.005), shoeSoleMat);
     bootHeel.position.set(0, -0.066, 0.026);
-    ankle.add(bootShaft, bootBody, bootToe, bootSole, bootHeel);
+    ankle.add(bootShaft, bootBody, bootToe, laceTongue, bootSole, bootHeel);
 
     return { hip, knee, ankle };
   };
@@ -1444,9 +1509,9 @@ export function applyCharacterOutfit(
     rig.forearmMat.roughness = 0.58;
     rig.handMat.color.setHex(charDef.skinColor);
     rig.handMat.roughness = 0.58;
-    rig.pantsMat.color.setHex(0x35363d); // Charcoal-grey cargo pants
+    rig.pantsMat.color.setHex(0x3b3835); // Washed charcoal-brown cargo pants
     rig.shoeUpperMat.color.setHex(0x141519); // Explicit black shoes
-    rig.shoeSoleMat.color.setHex(0x24262c);
+    rig.shoeSoleMat.color.setHex(0x26282e);
   } else {
     rig.upperArmMat.color.copy(rig.jacketMat.color);
     rig.upperArmMat.roughness = 0.88;

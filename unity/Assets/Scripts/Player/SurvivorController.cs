@@ -15,6 +15,7 @@ namespace DontLookBehind.Player
         public Camera playerCamera;
         public Transform cameraPivot;
         public Light flashlight;
+        public HeroCharacterAnimator heroAnimator;
         public LayerMask hitMask = ~0;
 
         [Header("Movement Tuning")]
@@ -56,6 +57,7 @@ namespace DontLookBehind.Player
         private void Awake()
         {
             controller = GetComponent<CharacterController>();
+            if (heroAnimator == null) heroAnimator = GetComponent<HeroCharacterAnimator>();
             currentWeapon = GameCatalog.GetWeapon(activeWeaponId);
             magAmmo = currentWeapon.magSize;
         }
@@ -131,9 +133,13 @@ namespace DontLookBehind.Player
             if (controller.isGrounded && Input.GetButtonDown("Jump"))
             {
                 velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                heroAnimator?.TriggerJump();
             }
             velocity.y += gravity * dt;
             controller.Move(velocity * dt);
+
+            float normSpeed = inputDir.magnitude * (isSprinting ? 1.0f : (isCrouching ? 0.32f : 0.55f));
+            heroAnimator?.SyncLocomotion(normSpeed, isSprinting, isCrouching, controller.isGrounded, isAiming, health <= 0f, dt);
         }
 
         private void HandleFlashlight(float dt)
@@ -189,6 +195,7 @@ namespace DontLookBehind.Player
             if (isReloading) return;
             isReloading = true;
             reloadTimer = currentWeapon.reloadTime;
+            heroAnimator?.TriggerReload();
         }
 
         public void EquipWeapon(string weaponId)
@@ -204,6 +211,7 @@ namespace DontLookBehind.Player
             magAmmo = Mathf.Max(0, magAmmo - 1);
             fireCooldown = 1f / Mathf.Max(0.1f, currentWeapon.fireRate);
             camPitch = Mathf.Clamp(camPitch - currentWeapon.recoil * 60f, -55f, 68f);
+            heroAnimator?.TriggerShoot();
 
             int pellets = Mathf.Max(1, currentWeapon.pellets);
             float spread = currentWeapon.spread * (isAiming ? currentWeapon.adsSpreadMult : 1f);
@@ -232,6 +240,7 @@ namespace DontLookBehind.Player
         {
             if (health <= 0f) return;
             health = Mathf.Max(0f, health - amount);
+            if (health <= 0f) heroAnimator?.TriggerDeath();
         }
 
         public Vector3 NetPosition => transform.position;

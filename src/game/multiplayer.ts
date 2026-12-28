@@ -45,6 +45,7 @@ export type ClientNetMessage =
       characterId: string;
     }
   | { type: 'room:ready'; ready: boolean }
+  | { type: 'room:mode'; mode: string; maxPlayers?: number }
   | { type: 'room:character'; characterId: string; playerName?: string }
   | { type: 'room:start' }
   | { type: 'room:chat'; text: string }

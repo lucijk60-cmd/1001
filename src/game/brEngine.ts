@@ -18,7 +18,7 @@ import {
   type BrWorld,
 } from './battleRoyaleMap';
 import { CHARACTER_MAP } from './characters';
-import { GAME_MODES, getEvolutionTier } from './constants';
+import { GAME_MODES, getEvolutionTier, getTeamCapacityForMode } from './constants';
 import {
   applyCharacterOutfit,
   applyHumanoidEvolution,
@@ -302,6 +302,7 @@ export class BattleRoyaleEngine {
   private squadLobbyMembers: SquadMemberDTO[] = [];
   private squadLobbyLocalId: string | null = null;
   private squadLobbyRigs = new Map<string, { rig: HumanoidRig; characterId: string; slotIndex: number; ready: boolean }>();
+  private lobbyTeamCapacity: 1 | 2 | 4 = 1;
   private lobbyProjTimer = 0;
   private lobbyProjVec = new THREE.Vector3();
   private lobbyOrbit = 0.0;
@@ -796,7 +797,9 @@ export class BattleRoyaleEngine {
     if (members.length === 0) {
       slotStates[0] = 'local';
     }
-    this.lobby.setSlotStates(slotStates);
+    const visibleCount = Math.min(4, Math.max(this.lobbyTeamCapacity, members.length));
+    this.lobby.setSoloCenterMode(this.squadLobbyRigs.size === 0, visibleCount);
+    this.lobby.setSlotStates(slotStates, visibleCount);
 
     for (const [pid, entry] of this.squadLobbyRigs.entries()) {
       if (!remoteIds.has(pid)) {
@@ -805,6 +808,26 @@ export class BattleRoyaleEngine {
         this.squadLobbyRigs.delete(pid);
       }
     }
+  }
+
+  public setLobbyTeamCapacity(cap: 1 | 2 | 4): void {
+    this.lobbyTeamCapacity = cap;
+    const slotStates: LobbySlotStatus[] = ['empty', 'empty', 'empty', 'empty'];
+    if (this.squadLobbyMembers.length === 0) {
+      slotStates[0] = 'local';
+    } else {
+      for (const m of this.squadLobbyMembers) {
+        const idx = Math.max(0, Math.min(3, m.slotIndex));
+        if (this.squadLobbyLocalId && m.playerId === this.squadLobbyLocalId) {
+          slotStates[idx] = 'local';
+        } else {
+          slotStates[idx] = m.ready ? 'ready' : 'occupied';
+        }
+      }
+    }
+    const visibleCount = Math.min(4, Math.max(cap, this.squadLobbyMembers.length));
+    this.lobby.setSoloCenterMode(this.squadLobbyRigs.size === 0, visibleCount);
+    this.lobby.setSlotStates(slotStates, visibleCount);
   }
 
   public spawnRemoteTracer(origin: [number, number, number], dir: [number, number, number]): void {
@@ -1059,36 +1082,34 @@ export class BattleRoyaleEngine {
       this.spawnLootObject(def);
     });
 
-    // Spawn combatants based on mode
+    // Spawn combatants based on mode — NEVER auto-fill the player's own team with fake AI teammates.
+    // Non-BR modes (Boss, Ghost Hunt, Training) contain only real human players (1 when solo).
+    // BR modes keep enemy AI combatants so the map stays populated while player team stays human-only.
     const isBr = mode === 'br_solo' || mode === 'br_duo' || mode === 'br_squad' || mode === 'ranked_survival';
-    const teamSize = mode === 'br_squad' || mode === 'boss_survival' ? 4 : mode === 'br_duo' ? 2 : 1;
-    const totalCount = isBr ? 50 : teamSize;
+    const enemyGroupSize = getTeamCapacityForMode(mode);
+    const humanCount = Math.max(1, this.squadLobbyMembers.length);
+    const totalCount = isBr ? 50 : humanCount;
     this.totalPlayers = totalCount;
 
-    if (isLiveStart || mode === 'br_solo') {
-      const botCount = totalCount - 1;
+    if (isBr && (isLiveStart || mode === 'br_solo')) {
+      const botCount = Math.max(0, totalCount - humanCount);
       const charIds = Object.keys(CHARACTER_MAP) as Array<keyof typeof CHARACTER_MAP>;
       const rivalDyes = ['#59342d', '#3e473a', '#2c3a47', '#4a3d33', '#38303d'];
       const headgearChoices: CharacterOutfit['headgear'][] = ['none', 'combat_helmet', 'boonie_hat', 'bandana_mask', 'gas_mask'];
       const backpackChoices: CharacterOutfit['backpack'][] = ['none', 'field_pack', 'assault_rig', 'medic_bag'];
       for (let i = 0; i < botCount; i++) {
-        const isMate = i < teamSize - 1;
-        const teamId = isMate ? 0 : Math.floor((i - (teamSize - 1)) / teamSize) + 1;
-        const sp = isMate
-          ? { x: this.px + (i + 1) * 2.5, z: this.pz + 1.5 }
-          : this.world.playerSpawnPoints[(i + 1) % this.world.playerSpawnPoints.length];
+        const teamId = 1 + Math.floor(i / enemyGroupSize);
+        const sp = this.world.playerSpawnPoints[(i + 1) % this.world.playerSpawnPoints.length];
         const cDef = CHARACTER_MAP[charIds[i % charIds.length]];
-        const botOutfit: CharacterOutfit = isMate
-          ? { jacket: 'ranger_vest', headgear: 'combat_helmet', backpack: 'medic_bag', dyeColor: '#1f5e3b' }
-          : {
-              jacket: i % 3 === 0 ? 'urban_hoodie' : i % 3 === 1 ? 'ranger_vest' : 'tactical_coat',
-              headgear: headgearChoices[i % headgearChoices.length],
-              backpack: backpackChoices[i % backpackChoices.length],
-              dyeColor: rivalDyes[i % rivalDyes.length],
-            };
+        const botOutfit: CharacterOutfit = {
+          jacket: i % 3 === 0 ? 'urban_hoodie' : i % 3 === 1 ? 'ranger_vest' : 'tactical_coat',
+          headgear: headgearChoices[i % headgearChoices.length],
+          backpack: backpackChoices[i % backpackChoices.length],
+          dyeColor: rivalDyes[i % rivalDyes.length],
+        };
         const rig = buildHumanoidRig(cDef, this.mats.contactShadow, botOutfit);
         const gunChoices = ['ash_carbine', 'viper_smg', 'grim_shotty', 'nightfall_ar'];
-        const gunId = isMate ? 'nightfall_ar' : gunChoices[i % gunChoices.length];
+        const gunId = gunChoices[i % gunChoices.length];
         const gDef = WEAPON_CATALOG[gunId];
         const gunMesh = buildDetailedWeaponMesh(gunId, gDef.color, gDef.accentColor, gDef.barrelLength, false);
         rig.weaponSocket.add(gunMesh);
@@ -1098,15 +1119,15 @@ export class BattleRoyaleEngine {
 
         this.bots.push({
           id: `bot_${i}`,
-          name: isMate ? `Squad_${i + 1}` : BOT_CALLSIGNS[i % BOT_CALLSIGNS.length],
+          name: BOT_CALLSIGNS[i % BOT_CALLSIGNS.length],
           teamId,
-          isTeammate: isMate,
+          isTeammate: false,
           x: sp.x,
           z: sp.z,
           yaw: Math.random() * Math.PI * 2,
-          hp: isMate ? 120 : mode === 'ranked_survival' ? 105 : 85,
-          maxHp: isMate ? 120 : mode === 'ranked_survival' ? 105 : 85,
-          armor: isMate ? 40 : i % 2 === 0 ? 25 : 0,
+          hp: mode === 'ranked_survival' ? 105 : 85,
+          maxHp: mode === 'ranked_survival' ? 105 : 85,
+          armor: i % 2 === 0 ? 25 : 0,
           alive: true,
           downed: false,
           downedTimer: 22,
@@ -2261,17 +2282,19 @@ export class BattleRoyaleEngine {
 
   private updateLobbyCamera(dt: number, elapsed: number): void {
     const hasRemoteSquad = this.squadLobbyRigs.size > 0;
-    this.lobby.setSoloCenterMode(!hasRemoteSquad);
+    const visibleCount = Math.min(4, Math.max(this.lobbyTeamCapacity, this.squadLobbyMembers.length));
+    const activeSquadLayout = visibleCount === 2 ? this.lobby.duoSlots : this.lobby.squadSlots;
+    this.lobby.setSoloCenterMode(!hasRemoteSquad, visibleCount);
 
     if (this.lobbyAutoSpin) this.lobbyOrbit += dt * (hasRemoteSquad ? 0.07 : 0.11);
 
-    // Determine local player's assigned slot (dead center when solo; assigned V-slot in squad)
+    // Determine local player's assigned slot (dead center when solo; centered duo or V-slot in squad)
     const localMember = this.squadLobbyLocalId
       ? this.squadLobbyMembers.find((m) => m.playerId === this.squadLobbyLocalId)
       : undefined;
     const localSlotIdx = localMember ? Math.max(0, Math.min(3, localMember.slotIndex)) : 0;
     const localSlotPos = hasRemoteSquad
-      ? this.lobby.squadSlots[localSlotIdx] ?? this.lobby.daisCenter
+      ? activeSquadLayout[localSlotIdx] ?? this.lobby.daisCenter
       : this.lobby.soloCenterSlot;
 
     this.playerRig.root.visible = true;
@@ -2296,10 +2319,12 @@ export class BattleRoyaleEngine {
     // Position and animate every real connected remote squad member on their podium slot
     let phase = 1.2;
     for (const entry of this.squadLobbyRigs.values()) {
-      const slotPos = this.lobby.squadSlots[Math.max(0, Math.min(3, entry.slotIndex))] ?? this.lobby.daisCenter;
+      const slotPos = activeSquadLayout[Math.max(0, Math.min(3, entry.slotIndex))] ?? this.lobby.daisCenter;
       entry.rig.root.visible = true;
       entry.rig.root.position.copy(slotPos);
-      entry.rig.root.rotation.y = (entry.slotIndex >= 2 ? -0.18 : 0.18) + Math.sin(elapsed * 0.34 + phase) * 0.05;
+      entry.rig.root.rotation.y =
+        (visibleCount === 2 ? (entry.slotIndex === 0 ? 0.14 : -0.14) : entry.slotIndex >= 2 ? -0.18 : 0.18) +
+        Math.sin(elapsed * 0.34 + phase) * 0.05;
       updateHumanoidAnimation(entry.rig, {
         dt,
         elapsed: elapsed + phase,
@@ -2337,7 +2362,7 @@ export class BattleRoyaleEngine {
     if (this.callbacks.onLobbySlotsProjected && this.lobbyProjTimer >= 0.05) {
       this.lobbyProjTimer = 0;
       const anchorPositions = hasRemoteSquad
-        ? this.lobby.squadSlots
+        ? activeSquadLayout
         : [
             this.lobby.soloCenterSlot,
             this.lobby.soloFlankSlots[0],
@@ -3151,6 +3176,7 @@ export class BattleRoyaleEngine {
       playerZ: this.pz,
       playerYaw: this.camYaw,
       cameraMode: this.settings.cameraMode,
+      flashlightOn: this.flashlightOn,
       promptText: this.promptText,
       promptSubtext: this.promptSubtext,
       canInteract: this.canInteract,

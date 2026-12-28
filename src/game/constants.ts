@@ -477,10 +477,10 @@ export const GAME_MODES: GameModeDef[] = [
     id: 'br_duo',
     name: 'Battle Royale · Duo',
     shortName: 'BR Duo',
-    playersLabel: '50 Combatants · 2-Person Team',
+    playersLabel: '50 Combatants · Up to 2 Players',
     teamSize: 2,
     totalCombatants: 50,
-    description: 'Drop with 1 AI teammate who fights, covers, and can be revived if downed.',
+    description: 'Play alone or team up with 1 real friend (no forced AI teammates) against rival squads.',
     isOfflineBots: true,
     xpMult: 1.1,
     tag: 'Team Mode',
@@ -489,10 +489,10 @@ export const GAME_MODES: GameModeDef[] = [
     id: 'br_squad',
     name: 'Battle Royale · Squad',
     shortName: 'BR Squad',
-    playersLabel: '50 Combatants · 4-Person Squad',
+    playersLabel: '50 Combatants · Up to 4 Players',
     teamSize: 4,
     totalCombatants: 50,
-    description: 'Full 4-survivor squad combat against rival squads, ghosts, and Haunted Airdrop bosses.',
+    description: 'Play solo or squad up with up to 4 real friends (no forced AI teammates) against rival squads and ghosts.',
     isOfflineBots: true,
     xpMult: 1.2,
     tag: 'Team Mode',
@@ -525,10 +525,10 @@ export const GAME_MODES: GameModeDef[] = [
     id: 'boss_survival',
     name: 'Boss Survival',
     shortName: 'Boss Fight',
-    playersLabel: '4-Person Squad vs Ancient Demon',
+    playersLabel: '1–4 Players vs Ancient Demon',
     teamSize: 4,
     totalCombatants: 4,
-    description: 'Coordinate with your AI squad using anti-ghost rifles to fell the Ancient Demon & Mutated Experiments.',
+    description: 'Fight solo or invite up to 4 real friends to fell the Ancient Demon & Mutated Experiments.',
     isOfflineBots: true,
     xpMult: 1.35,
     tag: 'Boss Raid',
@@ -558,6 +558,12 @@ export const GAME_MODES: GameModeDef[] = [
     tag: 'Extraction',
   },
 ];
+
+export function getTeamCapacityForMode(mode: GameModeId): 1 | 2 | 4 {
+  if (mode === 'br_duo') return 2;
+  if (mode === 'br_squad' || mode === 'boss_survival') return 4;
+  return 1;
+}
 
 export function getSeasonTier(seasonXp: number): string {
   if (seasonXp >= 5000) return 'Abyssal Apex';

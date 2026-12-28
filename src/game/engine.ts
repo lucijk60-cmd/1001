@@ -753,7 +753,7 @@ export class HorrorGameEngine {
       if (!this.runDiamondCollected) {
         this.showToast('Locate the Diamond before extracting.');
       } else {
-        this.extractionProgress = Math.min(1, this.extractionProgress + 0.36);
+        this.showToast('Hold position inside the Extraction Zone for 3 seconds.');
       }
     }
   }
@@ -1284,6 +1284,9 @@ export class HorrorGameEngine {
           gazeAccum = Math.max(gazeAccum, THREE.MathUtils.clamp((1 - dist / 14) * 1.4, 0.25, 1));
           const resMult = Math.max(0.45, 1 - (this.saveSnapshot.upgrades.resistance ?? 0) * 0.08);
           this.health -= 8.5 * resMult * dt;
+          if (this.extractionProgress > 0) {
+            this.extractionProgress = Math.max(0, this.extractionProgress - dt * 1.4);
+          }
           this.cameraShake = Math.max(this.cameraShake, 0.35);
           if (this.health <= 0) {
             this.finishRun('died', 'Consumed by The Watcher');

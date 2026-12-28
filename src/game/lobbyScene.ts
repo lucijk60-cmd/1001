@@ -7,10 +7,11 @@ export interface BangladeshLobbyRig {
   group: THREE.Group;
   daisCenter: THREE.Vector3;
   squadSlots: THREE.Vector3[];
+  duoSlots: THREE.Vector3[];
   soloCenterSlot: THREE.Vector3;
   soloFlankSlots: THREE.Vector3[];
-  setSlotStates: (states: LobbySlotStatus[]) => void;
-  setSoloCenterMode: (solo: boolean) => void;
+  setSlotStates: (states: LobbySlotStatus[], visibleCount?: number) => void;
+  setSoloCenterMode: (solo: boolean, visibleCount?: number) => void;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -226,6 +227,14 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     new THREE.Vector3(1.95, daisTopY, 0.06),
   ];
 
+  // Symmetric 2-player Duo formation centered on the dais
+  const duoSlots: THREE.Vector3[] = [
+    new THREE.Vector3(-0.84, daisTopY, 0.42),
+    new THREE.Vector3(0.84, daisTopY, 0.42),
+    new THREE.Vector3(1.95, daisTopY, 0.06),
+    new THREE.Vector3(2.55, daisTopY, -0.26),
+  ];
+
   // Dead-center showcase slot when solo + flanking invite spots (Free Fire hero framing)
   const soloCenterSlot = new THREE.Vector3(0, daisTopY, 0.52);
   const soloFlankSlots: THREE.Vector3[] = [
@@ -301,25 +310,34 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     slotRingMeshes.push({ outer, inner });
   });
 
-  const setSoloCenterMode = (solo: boolean) => {
+  const setSoloCenterMode = (solo: boolean, visibleCount = 4) => {
     const layout = solo
       ? [soloCenterSlot, soloFlankSlots[0], soloFlankSlots[1], soloFlankSlots[2]]
-      : squadSlots;
+      : visibleCount === 2
+        ? duoSlots
+        : squadSlots;
     slotRingMeshes.forEach((pair, i) => {
       const p = layout[i];
       pair.outer.position.set(p.x, daisTopY + 0.018, p.z);
       pair.inner.position.set(p.x, daisTopY + 0.016, p.z);
-      const scale = solo && i === 0 ? 1.18 : solo && i > 0 ? 0.78 : 1.0;
+      const scale = solo && i === 0 ? 1.18 : solo && i > 0 ? 0.78 : visibleCount === 2 ? 1.06 : 1.0;
       pair.outer.scale.set(scale, scale, 1);
       pair.inner.scale.set(scale, scale, 1);
+      pair.outer.visible = i < visibleCount;
+      pair.inner.visible = i < visibleCount;
     });
   };
-  setSoloCenterMode(true);
+  setSoloCenterMode(true, 1);
 
-  const setSlotStates = (states: LobbySlotStatus[]) => {
+  const setSlotStates = (states: LobbySlotStatus[], visibleCount = 4) => {
     slotRingMats.forEach((mat, i) => {
       const st = states[i] ?? 'empty';
       const inner = slotInnerMats[i];
+      const pair = slotRingMeshes[i];
+      const show = i < visibleCount;
+      pair.outer.visible = show;
+      pair.inner.visible = show;
+      if (!show) return;
       if (st === 'local') {
         mat.color.setHex(0xf5b841);
         mat.opacity = 0.92;
@@ -912,6 +930,7 @@ export function buildBangladeshLobby(maxAniso = 4): BangladeshLobbyRig {
     group,
     daisCenter,
     squadSlots,
+    duoSlots,
     soloCenterSlot,
     soloFlankSlots,
     setSlotStates,

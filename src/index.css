@@ -7,17 +7,28 @@
     --font-body: 'Manrope', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     --bg-void: #080a0d;
-    --bg-panel: rgba(11, 14, 18, 0.90);
-    --bg-panel-elevated: rgba(17, 21, 27, 0.94);
+    --bg-charcoal: #0d1015;
+    --bg-steel: #141922;
+    --bg-panel: rgba(11, 14, 18, 0.94);
+    --bg-panel-elevated: rgba(17, 21, 27, 0.96);
     --border-hairline: rgba(255, 255, 255, 0.10);
-    --border-strong: rgba(255, 255, 255, 0.20);
+    --border-strong: rgba(148, 163, 184, 0.24);
     --text-primary: #eceef2;
     --text-secondary: #9aa3b2;
     --text-muted: #687385;
-    --accent-crimson: #c23030;
+    --accent-crimson: #b82929;
+    --accent-crimson-bright: #d63c3c;
     --accent-core: #47c1d6;
     --accent-diamond: #e2e8f0;
     --accent-amber: #d69e2e;
+    --z-world: 0;
+    --z-lobby: 10;
+    --z-hud: 20;
+    --z-touch: 25;
+    --z-pause: 35;
+    --z-modal: 40;
+    --z-dialog: 50;
+    --z-splash: 60;
   }
 
   html,

@@ -197,14 +197,24 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                         Updates your live 3D survivor on the Padma Riverside dais immediately.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => downloadStaticHeroGLB()}
-                      className="flex items-center gap-1.5 border border-white/20 bg-[#141a23] px-3 py-1.5 text-[11px] font-medium text-[#dbe4ee] hover:border-white/45 hover:text-white"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download Hero GLB (641 KB)
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadStaticHeroGLB()}
+                        className="flex items-center gap-1.5 border border-white/20 bg-[#141a23] px-3 py-1.5 text-[11px] font-medium text-[#dbe4ee] hover:border-white/45 hover:text-white"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download Hero GLB (683 KB)
+                      </button>
+                      <a
+                        href="/downloads/dlb_unity_hero_package.zip"
+                        download="dlb_unity_hero_package.zip"
+                        className="flex items-center gap-1.5 border border-amber-400/35 bg-[#1c1812] px-3 py-1.5 text-[11px] font-medium text-[#f5d59c] hover:border-amber-300/70 hover:text-white"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download Unity Package
+                      </a>
+                    </div>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">

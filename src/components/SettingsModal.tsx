@@ -85,7 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <div>
       <div className="flex justify-between text-xs">
         <span className="font-medium text-[#cbd5e1]">{label}</span>
-        <span className="font-mono-num text-[#e5be5c]">{format(value)}</span>
+        <span className="font-mono-num tabular-nums text-[#eceef2]">{format(value)}</span>
       </div>
       <input
         type="range"
@@ -109,9 +109,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-2 sm:p-5"
     >
-      <div className="flex h-[88vh] max-h-[640px] w-full max-w-4xl flex-col overflow-hidden border border-[#d4a437]/25 bg-[#090c11]">
+      <div className="flex h-[88vh] max-h-[640px] w-full max-w-4xl flex-col overflow-hidden border border-[#94a3b8]/22 bg-[#0b0e13]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 bg-[#07090d] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/10 bg-[#080a0e] px-4 py-3">
           <div>
             <h2 className="font-display text-base font-bold tracking-[0.14em] text-white uppercase sm:text-lg">
               Settings
@@ -124,7 +124,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="flex h-9 w-9 items-center justify-center border border-white/15 bg-[#0f131a] text-[#cbd5e1] hover:border-[#d4a437] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center border border-white/14 bg-[#12161e] text-[#cbd5e1] hover:border-[#b82929]/70 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -142,8 +142,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClick={() => setTab(t.id)}
                   className={`flex h-10 shrink-0 items-center gap-2 border px-3 text-left text-xs font-semibold uppercase tracking-wide transition-colors ${
                     active
-                      ? 'border-[#d4a437]/70 bg-[#1a150b] text-[#f3cf70]'
-                      : 'border-transparent bg-transparent text-[#94a3b8] hover:border-white/15 hover:text-white'
+                      ? 'border-[#b82929]/75 bg-[#1b1214] text-[#eceef2]'
+                      : 'border-transparent bg-transparent text-[#9aa3b2] hover:border-white/12 hover:text-white'
                   }`}
                 >
                   {t.icon}
@@ -437,8 +437,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }
                         className={`h-9 border text-xs font-semibold ${
                           settings.activeHudLayoutId === slot.id
-                            ? 'border-[#d4a437] bg-[#1a150b] text-[#f3cf70]'
-                            : 'border-white/12 bg-[#0d1118] text-[#94a3b8] hover:text-white'
+                            ? 'border-[#b82929]/75 bg-[#1b1214] text-[#eceef2]'
+                            : 'border-white/12 bg-[#0e1218] text-[#9aa3b2] hover:text-white'
                         }`}
                       >
                         {slot.name}
@@ -599,8 +599,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => onChangeSettings({ cameraMode: mode })}
                         className={`h-9 border text-xs font-semibold ${
                           settings.cameraMode === mode
-                            ? 'border-[#d4a437]/65 bg-[#1a150b] text-[#f3cf70]'
-                            : 'border-white/12 bg-[#0d1118] text-[#94a3b8] hover:text-white'
+                            ? 'border-[#b82929]/75 bg-[#1b1214] text-[#eceef2]'
+                            : 'border-white/12 bg-[#0e1218] text-[#9aa3b2] hover:text-white'
                         }`}
                       >
                         {label}

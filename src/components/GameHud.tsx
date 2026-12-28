@@ -54,7 +54,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   const watcherOpacity = Math.min(0.55, hud.watcherGaze * 0.55);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-5">
+    <div
+      className="pointer-events-none fixed inset-0 flex flex-col justify-between p-3 sm:p-5"
+      style={{ zIndex: 'var(--z-hud)' }}
+    >
       {/* Fear & Damage Vignette Overlays (compositor opacity only, no backdrop-filter) */}
       <div
         className="pointer-events-none fixed inset-0 transition-opacity duration-150"

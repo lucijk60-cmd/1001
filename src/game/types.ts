@@ -18,7 +18,11 @@ export type ModalPanel =
   | 'ff_pass'
   | 'ff_events'
   | 'ff_royale'
-  | 'ff_rank';
+  | 'ff_rank'
+  | 'profile'
+  | 'shop'
+  | 'social'
+  | 'account';
 
 export type GameModeId =
   | 'br_solo'
@@ -492,6 +496,7 @@ export interface BrHudSnapshot {
   damagePopups?: DamagePopupDTO[];
   streakBanner?: { text: string; sub: string; color: string; ttl: number } | null;
   recentElims?: number;
+  flashlightOn?: boolean;
 }
 
 export interface LiveHudSnapshot {

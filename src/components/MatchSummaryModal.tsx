@@ -2,6 +2,7 @@ import React from 'react';
 import { Award, RotateCcw, Shield, TrendingUp } from 'lucide-react';
 import { GAME_MODES } from '../game/constants';
 import type { BrMatchSummary } from '../game/types';
+import { HorrorButton, HorrorStatTile } from './ui/HorrorUI';
 
 interface MatchSummaryModalProps {
   summary: BrMatchSummary;
@@ -23,74 +24,69 @@ export const MatchSummaryModal: React.FC<MatchSummaryModalProps> = ({
   const rpDelta = summary.rpDelta ?? 0;
   const rpAfter = summary.rpAfter ?? 0;
   const tierLabel = summary.rankTierLabel ?? seasonTier;
-  const tierColor = summary.rankTierColor ?? '#f5b841';
   const medals = summary.medals ?? [];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/88 p-3 sm:p-4">
-      <div className="w-full max-w-lg border border-[#f5b841]/35 bg-[#090c11] p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
-        {/* Header: BOOYAH! / ELIMINATED */}
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Match Summary"
+      className="fixed inset-0 flex items-center justify-center bg-black/88 p-3 sm:p-4"
+      style={{ zIndex: 'var(--z-modal)' }}
+    >
+      <div className="w-full max-w-lg border border-[#94a3b8]/22 bg-[#0b0e13] p-5 sm:p-6">
+        {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3.5">
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#94a3b8]">
+            <div className="text-[10px] font-medium tracking-[0.18em] text-[#9aa3b2] uppercase">
               {modeDef?.name ?? summary.mode}
               {summary.isOfflineBots ? ' · Offline AI' : ''}
             </div>
             <h2
-              className={`mt-1 font-display text-4xl font-black italic tracking-wider uppercase leading-none ${
-                summary.victory
-                  ? 'bg-gradient-to-r from-[#ffe18a] via-[#f5b841] to-[#ef4444] bg-clip-text text-transparent'
-                  : 'text-[#ef4444]'
+              className={`mt-1 font-display text-3xl font-bold tracking-[0.12em] uppercase leading-none sm:text-4xl ${
+                summary.victory ? 'text-[#eceef2]' : 'text-[#d63c3c]'
               }`}
             >
-              {summary.victory ? 'BOOYAH!' : 'ELIMINATED'}
+              {summary.victory ? 'Survived' : 'Eliminated'}
             </h2>
-            <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#cbd5e1]">
+            <p className="mt-1.5 text-[11px] font-medium tracking-[0.12em] text-[#9aa3b2] uppercase">
               {summary.victory
-                ? 'SURVIVED · 1ST PLACE'
+                ? 'Last Survivor Standing'
                 : summary.causeOfDeath || 'Fallen in the cursed zone'}
             </p>
           </div>
-          <div className="-skew-x-[10deg] border-l-4 border-[#f5b841] bg-[#141009] px-3.5 py-2 text-center font-mono-num">
-            <div className="skew-x-[10deg]">
-              <div className="text-[9px] font-bold uppercase tracking-widest text-[#f5c85c]">Rank</div>
-              <div className="text-2xl font-black leading-tight text-white">
-                #{summary.placement}
-                <span className="text-xs font-medium text-[#7e8b9d]">/{summary.totalPlayers}</span>
-              </div>
+          <div className="border border-white/14 bg-[#0e1218] px-3.5 py-2 text-center font-mono-num">
+            <div className="text-[9px] font-medium tracking-widest text-[#7c8798] uppercase">Place</div>
+            <div className="text-2xl font-bold leading-tight tabular-nums text-[#eceef2]">
+              #{summary.placement}
+              <span className="text-xs font-normal text-[#687385]">/{summary.totalPlayers}</span>
             </div>
           </div>
         </div>
 
-        {/* Free Fire Rank Tier & RP Delta Strip */}
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border border-white/12 bg-[#0e1218] px-3.5 py-2.5">
+        {/* Rank Tier & RP Delta */}
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-[#0e1218] px-3.5 py-2.5">
           <div className="flex items-center gap-2.5">
-            <span
-              className="flex h-8 w-8 -skew-x-[10deg] items-center justify-center border bg-[#121722]"
-              style={{ borderColor: tierColor }}
-            >
-              <Shield className="h-4 w-4 skew-x-[10deg]" style={{ color: tierColor }} />
+            <span className="flex h-8 w-8 items-center justify-center border border-white/16 bg-[#141922] text-[#cbd5e1]">
+              <Shield className="h-4 w-4" />
             </span>
             <div>
-              <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#94a3b8]">
+              <div className="text-[9px] font-medium tracking-[0.16em] text-[#7c8798] uppercase">
                 Ranked Tier
               </div>
-              <div
-                className="font-display text-sm font-bold tracking-wide uppercase"
-                style={{ color: tierColor }}
-              >
+              <div className="font-display text-sm font-semibold tracking-wide text-[#eceef2] uppercase">
                 {tierLabel}
               </div>
             </div>
           </div>
-          <div className="text-right font-mono-num">
-            <div className="text-[10px] text-[#94a3b8]">{rpAfter} RP</div>
+          <div className="text-right font-mono-num tabular-nums">
+            <div className="text-[10px] text-[#9aa3b2]">{rpAfter} RP</div>
             <div
-              className={`text-sm font-black ${
+              className={`text-sm font-semibold ${
                 rpDelta > 0
-                  ? 'text-emerald-300'
+                  ? 'text-[#d1e7dd]'
                   : rpDelta < 0
-                    ? 'text-[#ef4444]'
+                    ? 'text-[#e05858]'
                     : 'text-[#cbd5e1]'
               }`}
             >
@@ -99,73 +95,53 @@ export const MatchSummaryModal: React.FC<MatchSummaryModalProps> = ({
           </div>
         </div>
 
-        {/* Combat Medals */}
+        {/* Medals as quiet inline text */}
         {medals.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {medals.map((medal) => (
-              <span
-                key={medal}
-                className="-skew-x-[10deg] border border-[#f5b841]/55 bg-[#201607] px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#ffd873] uppercase"
-              >
-                <span className="inline-block skew-x-[10deg]">{medal}</span>
-              </span>
+          <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-[#cbd5e1]">
+            {medals.map((medal, idx) => (
+              <React.Fragment key={medal}>
+                {idx > 0 && <span aria-hidden="true" className="text-white/25">·</span>}
+                <span>{medal}</span>
+              </React.Fragment>
             ))}
           </div>
         )}
 
-        {/* Combat Stat Grid */}
-        <div className="mt-3.5 grid grid-cols-3 gap-2 font-mono-num">
-          <div className="border border-white/10 bg-[#0e1218] p-2 text-center">
-            <div className="text-[9px] font-bold text-[#94a3b8]">KILLS</div>
-            <div className="mt-0.5 text-lg font-bold text-white">{summary.playerKills}</div>
-          </div>
-          <div className="border border-white/10 bg-[#0e1218] p-2 text-center">
-            <div className="text-[9px] font-bold text-[#c084fc]">GHOSTS</div>
-            <div className="mt-0.5 text-lg font-bold text-purple-200">{summary.monsterKills}</div>
-          </div>
-          <div className="border border-white/10 bg-[#0e1218] p-2 text-center">
-            <div className="text-[9px] font-bold text-[#94a3b8]">DAMAGE</div>
-            <div className="mt-0.5 text-lg font-bold text-white">{summary.damageDealt}</div>
-          </div>
-          <div className="border border-white/10 bg-[#0e1218] p-2 text-center">
-            <div className="text-[9px] font-bold text-[#94a3b8]">HEADSHOTS</div>
-            <div className="mt-0.5 text-base font-bold text-amber-200">{summary.headshots}</div>
-          </div>
-          <div className="border border-white/10 bg-[#0e1218] p-2 text-center">
-            <div className="text-[9px] font-bold text-[#94a3b8]">REVIVES</div>
-            <div className="mt-0.5 text-base font-bold text-emerald-300">{summary.revives}</div>
-          </div>
-          <div className="border border-white/10 bg-[#0e1218] p-2 text-center">
-            <div className="text-[9px] font-bold text-[#94a3b8]">TIME</div>
-            <div className="mt-0.5 text-base font-bold text-white">{summary.survivalSeconds}s</div>
-          </div>
+        {/* Combat Stats */}
+        <div className="mt-3.5 grid grid-cols-3 gap-2">
+          <HorrorStatTile label="Kills" value={summary.playerKills} />
+          <HorrorStatTile label="Ghosts" value={summary.monsterKills} tone="steel" />
+          <HorrorStatTile label="Damage" value={summary.damageDealt} />
+          <HorrorStatTile label="Headshots" value={summary.headshots} />
+          <HorrorStatTile label="Revives" value={summary.revives} />
+          <HorrorStatTile label="Time" value={`${summary.survivalSeconds}s`} tone="muted" />
         </div>
 
         {/* Rewards Breakdown */}
-        <div className="mt-3 space-y-1.5 border border-white/10 bg-[#0e1218] p-3 text-xs font-mono-num">
+        <div className="mt-3 space-y-1.5 border border-white/10 bg-[#0e1218] p-3 text-xs font-mono-num tabular-nums">
           <div className="flex justify-between">
-            <span className="text-[#94a3b8]">XP &amp; Account Level</span>
-            <span className="text-white">
+            <span className="text-[#9aa3b2]">XP &amp; Account Level</span>
+            <span className="text-[#eceef2]">
               +{summary.xpEarned} XP{' '}
-              {rankUp ? `· Lv.${summary.rankAfter}!` : `· Lv.${summary.rankAfter} (${summary.rankName})`}
+              {rankUp ? `· Lv.${summary.rankAfter}` : `· Lv.${summary.rankAfter} (${summary.rankName})`}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#94a3b8]">Ghost Cores Earned</span>
-            <span className="text-[#ffd873]">+{summary.ghostCoresEarned} Cores</span>
+            <span className="text-[#9aa3b2]">Ghost Cores Earned</span>
+            <span className="text-[#9ee8f3]">+{summary.ghostCoresEarned} Cores</span>
           </div>
           {(summary.diamondRetained > 0 || summary.diamondLost > 0) && (
             <>
               <div className="flex justify-between">
-                <span className="text-[#94a3b8]">
+                <span className="text-[#9aa3b2]">
                   Cursed Diamond Kept ({summary.victory ? '100%' : '50%'})
                 </span>
-                <span className="text-cyan-200">+{summary.diamondRetained} Diamonds</span>
+                <span className="text-[#eceef2]">+{summary.diamondRetained} Diamonds</span>
               </div>
               {summary.diamondLost > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-[#94a3b8]">Cursed Diamond Lost</span>
-                  <span className="text-[#ef4444]">-{summary.diamondLost} Diamonds</span>
+                  <span className="text-[#9aa3b2]">Cursed Diamond Lost</span>
+                  <span className="text-[#e05858]">-{summary.diamondLost} Diamonds</span>
                 </div>
               )}
             </>
@@ -173,33 +149,15 @@ export const MatchSummaryModal: React.FC<MatchSummaryModalProps> = ({
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={onPlayAgain}
-            className="flex -skew-x-[8deg] items-center justify-center gap-1.5 border border-[#ffe18a]/70 bg-gradient-to-r from-[#f5b841] to-[#c9332b] py-2.5 text-xs font-black tracking-wider text-[#090b0f] uppercase hover:brightness-110"
-          >
-            <span className="flex skew-x-[8deg] items-center gap-1.5">
-              <RotateCcw className="h-3.5 w-3.5" /> Play Again
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenUpgrades}
-            className="flex -skew-x-[8deg] items-center justify-center gap-1.5 border border-[#47c1d6]/50 bg-[#0d2228] py-2.5 text-xs font-bold tracking-wider text-[#7fe4f2] uppercase hover:bg-[#13323b]"
-          >
-            <span className="flex skew-x-[8deg] items-center gap-1.5">
-              <TrendingUp className="h-3.5 w-3.5" /> Upgrades
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onLobby}
-            className="flex -skew-x-[8deg] items-center justify-center gap-1.5 border border-white/20 bg-[#121720] py-2.5 text-xs font-bold tracking-wider text-white uppercase hover:border-[#f5b841]/60"
-          >
-            <span className="flex skew-x-[8deg] items-center gap-1.5">
-              <Award className="h-3.5 w-3.5" /> Lobby
-            </span>
-          </button>
+          <HorrorButton variant="primary" onClick={onPlayAgain}>
+            <RotateCcw className="h-3.5 w-3.5" /> Play Again
+          </HorrorButton>
+          <HorrorButton variant="steel" onClick={onOpenUpgrades}>
+            <TrendingUp className="h-3.5 w-3.5" /> Upgrades
+          </HorrorButton>
+          <HorrorButton variant="ghost" onClick={onLobby}>
+            <Award className="h-3.5 w-3.5" /> Lobby
+          </HorrorButton>
         </div>
       </div>
     </div>

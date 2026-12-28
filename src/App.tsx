@@ -19,14 +19,19 @@ import { LoadoutModal } from './components/LoadoutModal';
 import { MapModal } from './components/MapModal';
 import { MatchSummaryModal } from './components/MatchSummaryModal';
 import { ModeSelectModal } from './components/ModeSelectModal';
+import { AccountModal, loadStoredAuth, type AuthUserSession } from './components/AccountModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
+import { ProfileModal } from './components/ProfileModal';
 import { RunSummaryModal } from './components/RunSummaryModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ShopModal, type ShopCatalogItem } from './components/ShopModal';
 import { ShooterHud } from './components/ShooterHud';
+import { SocialModal } from './components/SocialModal';
+import { SplashScreen } from './components/SplashScreen';
 import { TouchControls } from './components/TouchControls';
 import { BattleRoyaleEngine } from './game/brEngine';
 import { CHARACTER_MAP } from './game/characters';
-import { CURSED_REGIONS, GAME_MODES } from './game/constants';
+import { CURSED_REGIONS, GAME_MODES, getTeamCapacityForMode } from './game/constants';
 import { HorrorGameEngine } from './game/engine';
 import {
   DAILY_MISSIONS,
@@ -123,6 +128,8 @@ export default function App() {
   const [roomError, setRoomError] = useState<string | null>(null);
   const [projectedSlots, setProjectedSlots] = useState<ProjectedLobbySlot[]>([]);
   const [localReadySolo, setLocalReadySolo] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const [authSession, setAuthSession] = useState<AuthUserSession | null>(() => loadStoredAuth());
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -332,10 +339,14 @@ export default function App() {
     return pc;
   };
 
-  // Sync live squad room members onto the 3D Padma Riverside podium whenever roster or engine changes
+  // Sync live squad room members & team capacity onto the 3D Padma Riverside podium whenever roster, mode, or engine changes
   useEffect(() => {
+    const cap: 1 | 2 | 4 = squadRoom
+      ? (squadRoom.maxPlayers <= 1 ? 1 : squadRoom.maxPlayers <= 2 ? 2 : 4)
+      : getTeamCapacityForMode(save.selectedMode);
+    brEngineRef.current?.setLobbyTeamCapacity(cap);
     brEngineRef.current?.syncSquadLobbyMembers(squadRoom?.members ?? [], localPlayerId);
-  }, [squadRoom, localPlayerId, engineKind]);
+  }, [squadRoom, localPlayerId, engineKind, save.selectedMode]);
 
   // Connect to the built-in Node.js WebSocket multiplayer server (/ws)
   useEffect(() => {
@@ -852,15 +863,17 @@ export default function App() {
     }
   };
 
-  const handleCreateSquadRoom = () => {
+  const handleCreateSquadRoom = (overrideMode?: GameModeId) => {
     setRoomError(null);
+    const targetMode = overrideMode ?? saveRef.current.selectedMode;
+    const maxPlayers = getTeamCapacityForMode(targetMode);
     const chId = saveRef.current.selectedCharacter;
     mpClientRef.current?.send({
       type: 'room:create',
-      mode: 'br_squad',
+      mode: targetMode,
       playerName: saveRef.current.playerName || CHARACTER_MAP[chId]?.name || 'Survivor',
       characterId: chId,
-      maxPlayers: 4,
+      maxPlayers,
     });
   };
 
@@ -875,15 +888,31 @@ export default function App() {
     });
   };
 
-  const handleRandomSquadMatch = () => {
+  const handleRandomSquadMatch = (overrideMode?: GameModeId) => {
     setRoomError(null);
+    const targetMode = overrideMode ?? saveRef.current.selectedMode;
     const chId = saveRef.current.selectedCharacter;
     mpClientRef.current?.send({
       type: 'room:matchmake',
-      mode: 'br_squad',
+      mode: targetMode,
       playerName: saveRef.current.playerName || CHARACTER_MAP[chId]?.name || 'Survivor',
       characterId: chId,
     });
+  };
+
+  const handleChangeLobbyTeamMode = (modeId: 'br_solo' | 'br_duo' | 'br_squad') => {
+    setRoomError(null);
+    const nextMax = getTeamCapacityForMode(modeId);
+    const activeRoom = squadRoomRef.current;
+    if (activeRoom && activeRoom.members.length > nextMax) {
+      setRoomError(`Room has ${activeRoom.members.length} players — cannot switch to ${nextMax}-player mode.`);
+      return;
+    }
+    commitSave(selectMode(saveRef.current, modeId));
+    brEngineRef.current?.setLobbyTeamCapacity(nextMax);
+    if (activeRoom && activeRoom.hostId === localPlayerId) {
+      mpClientRef.current?.send({ type: 'room:mode', mode: modeId, maxPlayers: nextMax });
+    }
   };
 
   const handleLeaveSquadRoom = () => {
@@ -1052,6 +1081,15 @@ export default function App() {
         <div className="pointer-events-none fixed inset-0 z-[2] cinema-vignette" />
       )}
 
+      {/* Boot Splash Screen with real server connection indicator */}
+      {showSplash && (
+        <SplashScreen
+          mpStatus={mpStatus}
+          onlineCount={onlineCount}
+          onEnter={() => setShowSplash(false)}
+        />
+      )}
+
       {/* Real Staged World Loading Progress Overlay */}
       {loadState.active && engineKind === 'br' && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070b0f] p-6">
@@ -1102,6 +1140,7 @@ export default function App() {
           onCreateRoom={handleCreateSquadRoom}
           onJoinRoomByCode={handleJoinSquadByCode}
           onMatchmake={handleRandomSquadMatch}
+          onQuickModeChange={handleChangeLobbyTeamMode}
           onLeaveRoom={handleLeaveSquadRoom}
           onToggleReady={() => {
             if (squadRoomRef.current) handleToggleSquadReady();
@@ -1176,7 +1215,7 @@ export default function App() {
           hudLayout={save.settings.hudLayouts[save.settings.activeHudLayoutId]}
           canInteract={brHud.canInteract}
           canRevive={Boolean(brHud.downedTeammate)}
-          flashlightOn={false}
+          flashlightOn={Boolean(brHud.flashlightOn)}
           crouching={brHud.crouching}
           ghostSenseReady={brHud.skillCooldown <= 0}
           aiming={brHud.aiming}
@@ -1189,7 +1228,7 @@ export default function App() {
           onJump={() => brEngineRef.current?.triggerJump()}
           onInteract={() => brEngineRef.current?.triggerInteract()}
           onRevive={() => brEngineRef.current?.triggerInteract()}
-          onToggleFlashlight={() => {}}
+          onToggleFlashlight={() => brEngineRef.current?.toggleFlashlight()}
           onOpenInventory={() => handleOpenModal('inventory')}
           onOpenMap={() => handleOpenModal('map')}
           onGhostSense={() => brEngineRef.current?.triggerSkill()}
@@ -1346,6 +1385,85 @@ export default function App() {
       )}
 
       {/* ==================== SHARED MODALS ==================== */}
+      {modal === 'profile' && (
+        <ProfileModal
+          save={save}
+          localPlayerId={localPlayerId}
+          onClose={handleCloseModal}
+          onChangePlayerName={handlePlayerNameChange}
+          onSelectTitle={(title) => commitSave(setActivePlayerTitle(saveRef.current, title))}
+          onOpenCharacters={() => handleOpenModal('character')}
+          onOpenUpgrades={() => handleOpenModal('upgrades')}
+          onOpenRank={() => handleOpenModal('ff_rank')}
+        />
+      )}
+
+      {modal === 'shop' && (
+        <ShopModal
+          save={save}
+          onClose={handleCloseModal}
+          onPurchaseSettled={({ item, newBalance, currency }: { item: ShopCatalogItem; newBalance: number; currency: 'ghost_cores' | 'diamonds' }) => {
+            const cur = saveRef.current;
+            const nextWallet = currency === 'diamonds'
+              ? { diamondWallet: newBalance }
+              : { ghostCores: newBalance };
+            let nextSave = { ...cur, ...nextWallet };
+            if (item.rewardKind === 'item') {
+              const key = item.rewardValue as 'medkit' | 'battery' | 'ghost_salt';
+              nextSave = {
+                ...nextSave,
+                inventory: {
+                  ...nextSave.inventory,
+                  [key]: (nextSave.inventory[key] ?? 0) + (item.rewardQty ?? 1),
+                },
+              };
+            } else if (item.rewardKind === 'dye') {
+              nextSave = {
+                ...nextSave,
+                outfit: { ...nextSave.outfit, dyeColor: item.rewardValue },
+              };
+              brEngineRef.current?.setOutfit(nextSave.outfit);
+            } else if (item.rewardKind === 'title' && nextSave.freeFireMeta) {
+              const unlocked = new Set(nextSave.freeFireMeta.unlockedTitles);
+              unlocked.add(item.rewardValue);
+              nextSave = {
+                ...nextSave,
+                freeFireMeta: {
+                  ...nextSave.freeFireMeta,
+                  unlockedTitles: Array.from(unlocked),
+                  activeTitle: item.rewardValue,
+                },
+              };
+            }
+            commitSave(nextSave);
+          }}
+        />
+      )}
+
+      {modal === 'social' && (
+        <SocialModal
+          activeRoomCode={squadRoom?.roomCode ?? null}
+          claimableCount={claimableCount}
+          connected={mpStatus === 'connected'}
+          onClose={handleCloseModal}
+          onJoinCode={handleJoinSquadByCode}
+          onOpenEvents={() => handleOpenModal('ff_events')}
+        />
+      )}
+
+      {modal === 'account' && (
+        <AccountModal
+          session={authSession}
+          onClose={handleCloseModal}
+          onAuthChange={(next) => {
+            setAuthSession(next);
+            if (next?.user?.username) {
+              handlePlayerNameChange(next.user.username);
+            }
+          }}
+        />
+      )}
+
       {(modal === 'character' || modal === 'upgrades') && (
         <CharacterModal
           save={save}

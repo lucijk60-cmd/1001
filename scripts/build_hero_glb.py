@@ -312,20 +312,38 @@ def build_glb():
         m_skin.add_sphere(ew, 0.045, (1, 1, 1), 6, 9, j_el)
         m_skin.add_lathe([(0.031, -0.245), (0.040, -0.16), (0.050, -0.05), (0.045, 0.0)], 14, ew, (0.94, 1.0, 1.04), j_el)
         m_skin.add_box((hw[0], hw[1] - 0.042, hw[2]), (0.058, 0.082, 0.026), j_hn)
-        # Matte black wristwatch on LEFT wrist
+        # Matte black rugged wristwatch on LEFT wrist, slim dark wristband on RIGHT wrist
         if side == -1:
-            m_black.add_lathe([(0.0365, -0.240), (0.0355, -0.216)], 14, ew, (1, 1, 1), j_el)
-            m_black.add_box((ew[0] - 0.035, ew[1] - 0.228, ew[2] - 0.008), (0.015, 0.034, 0.034), j_el)
-            m_metal.add_box((ew[0] - 0.043, ew[1] - 0.228, ew[2] - 0.008), (0.003, 0.026, 0.026), j_el)
+            m_black.add_lathe([(0.0365, -0.241), (0.0355, -0.215)], 14, ew, (1, 1, 1), j_el)
+            m_black.add_box((ew[0] - 0.036, ew[1] - 0.228, ew[2] - 0.008), (0.017, 0.038, 0.038), j_el)
+            m_metal.add_box((ew[0] - 0.045, ew[1] - 0.228, ew[2] - 0.008), (0.003, 0.030, 0.030), j_el)
+            m_metal.add_box((ew[0] - 0.037, ew[1] - 0.210, ew[2] - 0.018), (0.006, 0.006, 0.006), j_el)
+            m_metal.add_box((ew[0] - 0.037, ew[1] - 0.210, ew[2] + 0.002), (0.006, 0.006, 0.006), j_el)
+        else:
+            m_black.add_lathe([(0.035, -0.237), (0.034, -0.219)], 12, ew, (1, 1, 1), j_el)
 
-    # --- Matte Black Backpack & Contoured Shoulder Straps ---
-    m_black.add_box((ch[0], ch[1] + 0.125, ch[2] + 0.195), (0.275, 0.355, 0.125), J_CHEST)
-    m_black.add_box((ch[0], ch[1] + 0.068, ch[2] + 0.258), (0.225, 0.190, 0.052), J_CHEST)
+    # --- Matte Black Tactical MOLLE Backpack & Ribbed Shoulder Straps ---
+    m_black.add_box((ch[0], ch[1] + 0.125, ch[2] + 0.196), (0.278, 0.365, 0.128), J_CHEST)
+    m_black.add_box((ch[0], ch[1] + 0.222, ch[2] + 0.258), (0.225, 0.115, 0.046), J_CHEST)
+    m_black.add_box((ch[0], ch[1] + 0.062, ch[2] + 0.262), (0.232, 0.170, 0.056), J_CHEST)
+    # 4 horizontal MOLLE webbing rows + 2 vertical compression straps + buckles
+    for row in range(4):
+        m_metal.add_box((ch[0], ch[1] + 0.012 + row * 0.042, ch[2] + 0.292), (0.215, 0.014, 0.010), J_CHEST)
+    for sx in (-0.085, 0.085):
+        m_black.add_box((ch[0] + sx, ch[1] + 0.128, ch[2] + 0.288), (0.018, 0.340, 0.012), J_CHEST)
+        m_metal.add_box((ch[0] + sx, ch[1] + 0.165, ch[2] + 0.295), (0.026, 0.028, 0.018), J_CHEST)
+    # Side cinch pockets
+    for px in (-0.145, 0.145):
+        m_black.add_box((ch[0] + px, ch[1] + 0.060, ch[2] + 0.198), (0.036, 0.140, 0.094), J_CHEST)
+        m_metal.add_box((ch[0] + px, ch[1] + 0.190, ch[2] + 0.200), (0.042, 0.014, 0.105), J_CHEST)
+    # Contoured padded ribbed shoulder straps with chest webbing loops
     for sx in (-0.118, 0.118):
-        m_black.add_box((ch[0] + sx, ch[1] + 0.155, ch[2] - 0.146), (0.038, 0.285, 0.022), J_CHEST)
-        m_black.add_box((ch[0] + sx * 0.98, ch[1] + 0.278, ch[2] - 0.01), (0.042, 0.026, 0.21), J_CHEST)
+        m_black.add_box((ch[0] + sx, ch[1] + 0.155, ch[2] - 0.146), (0.040, 0.290, 0.022), J_CHEST)
+        m_black.add_box((ch[0] + sx * 0.98, ch[1] + 0.278, ch[2] - 0.010), (0.044, 0.026, 0.215), J_CHEST)
+        for w in range(3):
+            m_metal.add_box((ch[0] + sx, ch[1] + 0.230 - w * 0.048, ch[2] - 0.162), (0.044, 0.010, 0.008), J_CHEST)
 
-    # --- Pelvis & Charcoal-Grey Cargo Pants + Thigh Pockets ---
+    # --- Pelvis & Washed Charcoal-Brown Cargo Pants + Pleated Pockets & Stacked Cuffs ---
     hp = world_pos[J_HIPS]
     m_cargo.add_lathe(
         [(0.085, -0.105), (0.148, -0.06), (0.168, 0.0), (0.162, 0.065), (0.144, 0.105)],
@@ -339,17 +357,21 @@ def build_glb():
         knw = world_pos[j_kn]
         anw = world_pos[j_an]
         m_cargo.add_lathe([(0.058, -0.415), (0.072, -0.28), (0.089, -0.13), (0.094, 0.0)], 16, hiw, (0.96, 1.0, 1.05), j_hip)
-        # Outer thigh cargo pocket & top flap
-        m_cargo.add_box((hiw[0] + side * 0.088, hiw[1] - 0.22, hiw[2]), (0.026, 0.145, 0.102), j_hip)
-        m_cargo.add_box((hiw[0] + side * 0.090, hiw[1] - 0.156, hiw[2]), (0.030, 0.032, 0.106), j_hip)
-        # Knee & calf
+        # Pleated outer thigh cargo pocket, top flap & snap button
+        m_cargo.add_box((hiw[0] + side * 0.089, hiw[1] - 0.222, hiw[2]), (0.028, 0.155, 0.108), j_hip)
+        m_cargo.add_box((hiw[0] + side * 0.092, hiw[1] - 0.230, hiw[2]), (0.032, 0.125, 0.014), j_hip)
+        m_cargo.add_box((hiw[0] + side * 0.092, hiw[1] - 0.152, hiw[2]), (0.032, 0.036, 0.112), j_hip)
+        m_metal.add_box((hiw[0] + side * 0.109, hiw[1] - 0.158, hiw[2]), (0.006, 0.010, 0.010), j_hip)
+        # Knee, calf & stacked cuff fold above shoe
         m_cargo.add_sphere(knw, 0.058, (1, 1, 1), 6, 9, j_kn)
         m_cargo.add_lathe([(0.042, -0.40), (0.052, -0.28), (0.068, -0.15), (0.06, -0.03), (0.057, 0.0)], 16, knw, (0.94, 1.0, 1.08), j_kn)
-        # Explicit BLACK sneakers/shoes + charcoal sole flush at y = 0.0
-        m_black.add_lathe([(0.048, -0.022), (0.050, 0.062)], 14, anw, (1, 1, 1), j_an)
-        m_black.add_box((anw[0], anw[1] - 0.028, anw[2] - 0.048), (0.094, 0.062, 0.195), j_an)
-        m_black.add_sphere((anw[0], anw[1] - 0.036, anw[2] - 0.128), 0.046, (0.98, 0.64, 1.18), 7, 10, j_an)
-        m_sole.add_box((anw[0], 0.012, anw[2] - 0.054), (0.100, 0.024, 0.230), j_an)
+        m_cargo.add_lathe([(0.056, 0.045), (0.059, 0.062), (0.050, 0.078)], 14, anw, (1, 1, 1), j_an)
+        # Explicit BLACK sneakers/shoes + lace ridge + charcoal sole flush at y = 0.0
+        m_black.add_lathe([(0.048, -0.022), (0.050, 0.058)], 14, anw, (1, 1, 1), j_an)
+        m_black.add_box((anw[0], anw[1] - 0.028, anw[2] - 0.048), (0.094, 0.060, 0.195), j_an)
+        m_black.add_sphere((anw[0], anw[1] - 0.036, anw[2] - 0.128), 0.046, (0.98, 0.62, 1.18), 7, 10, j_an)
+        m_sole.add_box((anw[0], anw[1] + 0.004, anw[2] - 0.072), (0.044, 0.016, 0.068), j_an)
+        m_sole.add_box((anw[0], 0.013, anw[2] - 0.054), (0.102, 0.026, 0.232), j_an)
 
     # ===== Binary Buffer Packing =====
     bin_buf = bytearray()

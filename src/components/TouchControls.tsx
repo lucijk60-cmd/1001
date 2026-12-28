@@ -157,7 +157,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 select-none">
+    <div
+      className="pointer-events-none fixed inset-0 select-none"
+      style={{ zIndex: 'var(--z-touch)' }}
+    >
       {/* Right-half dedicated camera rotation touch area (Free Fire style) */}
       {onLookDelta && (
         <div
@@ -508,7 +511,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             if (onRevive) onRevive();
             else onInteract();
           }}
-          className="pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#d4a437] bg-[#241c09]/92 text-[#f3cf70]"
+          className="pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#d63c3c] bg-[#2a0f10]/92 text-[#eceef2]"
         >
           <ShieldPlus className="h-5 w-5" />
         </button>
