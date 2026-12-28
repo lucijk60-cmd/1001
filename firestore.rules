@@ -1,0 +1,282 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'lucijk60@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidCharacter(cid) {
+      return cid in ['vex', 'mara', 'kael', 'dante'];
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidPublicProfile(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'playerName', 'selectedCharacterId', 'activeTitle',
+          'level', 'kills', 'wins', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'playerName', 'selectedCharacterId', 'activeTitle',
+          'level', 'kills', 'wins', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 24 &&
+        isValidCharacter(data.selectedCharacterId) &&
+        data.activeTitle is string && data.activeTitle.size() <= 32 &&
+        data.level is int && data.level >= 1 && data.level <= 500 &&
+        data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
+        data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data, uid) {
+      return data.keys().hasAll(['ownerUid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUid', 'email', 'createdAt', 'updatedAt']) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSave(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'playerName', 'selectedCharacterId',
+          'diamondWallet', 'ghostCores',
+          'level', 'xp', 'kills', 'wins', 'bestPlacement',
+          'activeTitle', 'schemaVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'playerName', 'selectedCharacterId',
+          'diamondWallet', 'ghostCores',
+          'level', 'xp', 'kills', 'wins', 'bestPlacement',
+          'activeTitle', 'schemaVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 24 &&
+        isValidCharacter(data.selectedCharacterId) &&
+        data.diamondWallet is int && data.diamondWallet >= 0 && data.diamondWallet <= 100000000 &&
+        data.ghostCores is int && data.ghostCores >= 0 && data.ghostCores <= 100000000 &&
+        data.level is int && data.level >= 1 && data.level <= 500 &&
+        data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+        data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
+        data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+        data.bestPlacement is int && data.bestPlacement >= 1 && data.bestPlacement <= 50 &&
+        data.activeTitle is string && data.activeTitle.size() <= 32 &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExtractionRun(data, uid, runId) {
+      return data.keys().hasAll([
+          'ownerUid', 'runId', 'outcome', 'diamondCollected',
+          'diamondValue', 'diamondRetained', 'diamondLost',
+          'ghostCoresEarned', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'runId', 'outcome', 'diamondCollected',
+          'diamondValue', 'diamondRetained', 'diamondLost',
+          'ghostCoresEarned', 'createdAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.runId is string && data.runId == runId && data.runId.size() >= 6 && data.runId.size() <= 64 &&
+        data.runId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.outcome in ['extracted', 'died'] &&
+        data.diamondCollected is bool &&
+        data.diamondValue is int && data.diamondValue >= 0 && data.diamondValue <= 1500 &&
+        data.diamondRetained is int && data.diamondRetained >= 0 && data.diamondRetained <= 1500 &&
+        data.diamondLost is int && data.diamondLost >= 0 && data.diamondLost <= 1500 &&
+        data.ghostCoresEarned is int && data.ghostCoresEarned >= 0 && data.ghostCoresEarned <= 2500 &&
+        data.createdAt is timestamp &&
+        (
+          (!data.diamondCollected && data.diamondRetained == 0 && data.diamondLost == 0) ||
+          (data.diamondCollected && data.outcome == 'extracted' &&
+            data.diamondRetained == data.diamondValue && data.diamondLost == 0) ||
+          (data.diamondCollected && data.outcome == 'died' &&
+            data.diamondRetained == int(data.diamondValue / 2) &&
+            data.diamondLost == data.diamondValue - data.diamondRetained)
+        );
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'playerName', 'mode', 'placement', 'kills',
+          'damageDealt', 'diamondExtracted', 'victory', 'isOfflineBots', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'playerName', 'mode', 'placement', 'kills',
+          'damageDealt', 'diamondExtracted', 'victory', 'isOfflineBots', 'createdAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid &&
+        data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 24 &&
+        data.mode is string && data.mode.size() >= 2 && data.mode.size() <= 24 &&
+        data.placement is int && data.placement >= 1 && data.placement <= 50 &&
+        data.kills is int && data.kills >= 0 && data.kills <= 50 &&
+        data.damageDealt is int && data.damageDealt >= 0 && data.damageDealt <= 25000 &&
+        data.diamondExtracted is int && data.diamondExtracted >= 0 && data.diamondExtracted <= 1500 &&
+        data.victory is bool &&
+        data.isOfflineBots is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reporterUid', 'targetName', 'reason', 'details', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reporterUid', 'targetName', 'reason', 'details', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.reporterUid is string && data.reporterUid.size() >= 1 && data.reporterUid.size() <= 128 &&
+        data.targetName is string && data.targetName.size() >= 2 && data.targetName.size() <= 32 &&
+        data.reason in ['cheating', 'harassment', 'bug_exploit', 'other'] &&
+        data.details is string && data.details.size() <= 500 &&
+        data.status in ['open', 'reviewing', 'resolved'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ==================== CONNECTION PROBE ====================
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // ==================== ADMINS (CONSOLE-MANAGED ONLY) ====================
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // ==================== USER SUBCOLLECTIONS ====================
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /public/profile {
+        allow get: if isValidId(userId) && isSignedIn();
+        allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+          isValidPublicProfile(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+          isValidPublicProfile(incoming(), userId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'playerName', 'selectedCharacterId', 'activeTitle', 'level', 'kills', 'wins', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /private/info {
+        allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+          isValidPrivateInfo(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+          isValidPrivateInfo(incoming(), userId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /saves/main {
+        allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+          isValidCloudSave(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+          isValidCloudSave(incoming(), userId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'playerName', 'selectedCharacterId', 'diamondWallet', 'ghostCores',
+            'level', 'xp', 'kills', 'wins', 'bestPlacement',
+            'activeTitle', 'schemaVersion', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /runs/{runId} {
+        allow get: if isValidId(userId) && isValidId(runId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(runId) && isVerifiedUser() && isOwner(userId) &&
+          isValidExtractionRun(incoming(), userId, runId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(runId) && isAdmin();
+      }
+    }
+
+    // ==================== PUBLIC LEADERBOARD ====================
+    match /leaderboard/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.placement >= 1 && resource.data.placement <= 50;
+      allow create: if isValidId(matchId) && isVerifiedUser() &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    // ==================== MODERATION REPORTS ====================
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        isAdmin() || (isSignedIn() && existing().reporterUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isValidId(reportId) && isVerifiedUser() &&
+        isValidReport(incoming()) &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        !('adminNote' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isAdmin() &&
+        existing().status != 'resolved' &&
+        isValidReport(incoming()) &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+  }
+}

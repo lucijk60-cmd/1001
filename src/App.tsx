@@ -20,6 +20,8 @@ import { MapModal } from './components/MapModal';
 import { MatchSummaryModal } from './components/MatchSummaryModal';
 import { ModeSelectModal } from './components/ModeSelectModal';
 import { AccountModal, loadStoredAuth, type AuthUserSession } from './components/AccountModal';
+import { useFirebase } from './firebase/FirebaseProvider';
+import { recordExtractionRunToFirestore } from './firebase/cloudSync';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { ProfileModal } from './components/ProfileModal';
 import { RunSummaryModal } from './components/RunSummaryModal';
@@ -102,6 +104,9 @@ export default function App() {
   const mpClientRef = useRef<MultiplayerClient | null>(null);
 
   const [save, setSave] = useState<SaveData>(() => loadSave());
+  const { user: fbUser } = useFirebase();
+  const fbUserRef = useRef(fbUser);
+  fbUserRef.current = fbUser;
   const saveRef = useRef<SaveData>(save);
   saveRef.current = save;
 
@@ -804,6 +809,17 @@ export default function App() {
               diamondWallet: receipt.wallet.diamonds,
               ghostCores: receipt.wallet.ghostCores,
             });
+          }
+          if (fbUserRef.current && receipt?.ok) {
+            void recordExtractionRunToFirestore(fbUserRef.current, {
+              runId,
+              outcome,
+              diamondCollected: stats.diamondCollected,
+              diamondValue: stats.diamondRunValue,
+              diamondRetained: receipt.diamondRetained,
+              diamondLost: receipt.diamondLost,
+              ghostCoresEarned: stats.ghostCoresEarned,
+            }).catch(() => {});
           }
         });
       },
@@ -1531,8 +1547,34 @@ export default function App() {
 
       {modal === 'account' && (
         <AccountModal
+          save={save}
           session={authSession}
           onClose={handleCloseModal}
+          onApplyCloudSave={(cloud) => {
+            const cur = saveRef.current;
+            commitSave({
+              ...cur,
+              playerName: cloud.playerName,
+              selectedCharacter: cloud.selectedCharacterId,
+              diamondWallet: cloud.diamondWallet,
+              ghostCores: cloud.ghostCores,
+              rank: cloud.level,
+              xp: cloud.xp,
+              brStats: {
+                ...cur.brStats,
+                playerKills: cloud.kills,
+                wins: cloud.wins,
+              },
+              ...(cur.freeFireMeta
+                ? {
+                    freeFireMeta: {
+                      ...cur.freeFireMeta,
+                      activeTitle: cloud.activeTitle,
+                    },
+                  }
+                : {}),
+            });
+          }}
           onAuthChange={(next) => {
             setAuthSession(next);
             if (next?.user?.username) {

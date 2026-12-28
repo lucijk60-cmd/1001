@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public non-PII survivor profile visible in squads and rankings.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "selectedCharacterId": { "type": "string", "enum": ["vex", "mara", "kael", "dante"] },
+        "activeTitle": { "type": "string", "maxLength": 32 },
+        "level": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "playerName", "selectedCharacterId", "activeTitle", "level", "kills", "wins", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII record accessible strictly by the owner or an admin.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "email", "createdAt", "updatedAt"]
+    },
+    "PlayerCloudSave": {
+      "title": "PlayerCloudSave",
+      "description": "Cross-device progression snapshot keeping Diamonds and Ghost Cores strictly separate.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "selectedCharacterId": { "type": "string", "enum": ["vex", "mara", "kael", "dante"] },
+        "diamondWallet": { "type": "integer" },
+        "ghostCores": { "type": "integer" },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "bestPlacement": { "type": "integer" },
+        "activeTitle": { "type": "string", "maxLength": 32 },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "playerName",
+        "selectedCharacterId",
+        "diamondWallet",
+        "ghostCores",
+        "level",
+        "xp",
+        "kills",
+        "wins",
+        "bestPlacement",
+        "activeTitle",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExtractionRunRecord": {
+      "title": "ExtractionRunRecord",
+      "description": "Immutable extraction run receipt enforcing the 100% / 50% / 0% single-Diamond rule.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "runId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "outcome": { "type": "string", "enum": ["extracted", "died"] },
+        "diamondCollected": { "type": "boolean" },
+        "diamondValue": { "type": "integer" },
+        "diamondRetained": { "type": "integer" },
+        "diamondLost": { "type": "integer" },
+        "ghostCoresEarned": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "runId",
+        "outcome",
+        "diamondCollected",
+        "diamondValue",
+        "diamondRetained",
+        "diamondLost",
+        "ghostCoresEarned",
+        "createdAt"
+      ]
+    },
+    "LeaderboardMatchRecord": {
+      "title": "LeaderboardMatchRecord",
+      "description": "Immutable public match leaderboard record (zero PII).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "mode": { "type": "string", "maxLength": 24 },
+        "placement": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "damageDealt": { "type": "integer" },
+        "diamondExtracted": { "type": "integer" },
+        "victory": { "type": "boolean" },
+        "isOfflineBots": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "playerName",
+        "mode",
+        "placement",
+        "kills",
+        "damageDealt",
+        "diamondExtracted",
+        "victory",
+        "isOfflineBots",
+        "createdAt"
+      ]
+    },
+    "PlayerReport": {
+      "title": "PlayerReport",
+      "description": "Player moderation report submitted for admin review.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "reason": { "type": "string", "enum": ["cheating", "harassment", "bug_exploit", "other"] },
+        "details": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetName", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Console-managed administrator marker document.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/public/profile": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public non-PII player profile"
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner/admin-only private PII document"
+    },
+    "/users/{userId}/saves/main": {
+      "schema": { "$ref": "#/entities/PlayerCloudSave" },
+      "description": "Owner/admin-only cross-device cloud save"
+    },
+    "/users/{userId}/runs/{runId}": {
+      "schema": { "$ref": "#/entities/ExtractionRunRecord" },
+      "description": "Immutable extraction run records enforcing single-Diamond math"
+    },
+    "/leaderboard/{matchId}": {
+      "schema": { "$ref": "#/entities/LeaderboardMatchRecord" },
+      "description": "Public immutable match leaderboard records"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/PlayerReport" },
+      "description": "Moderation report queue"
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Console-managed admin role documents"
+    }
+  }
+}
