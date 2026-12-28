@@ -17,6 +17,14 @@ export class HorrorAudioEngine {
   private stormTargetGain = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
+  // Biman A310-300 jet engine & skydive wind continuous nodes
+  private jetEngineGain: GainNode | null = null;
+  private jetWhineGain: GainNode | null = null;
+  private jetWhineOsc: OscillatorNode | null = null;
+  private windRushGain: GainNode | null = null;
+  private windRushFilter: BiquadFilterNode | null = null;
+  private dropAudioStarted = false;
+
   private masterVolume = 0.75;
   private musicVolume = 0.6;
   private sfxVolume = 0.85;
@@ -616,11 +624,185 @@ export class HorrorAudioEngine {
     osc.stop(now + 0.5);
   }
 
+  private ensureDropAudioNodes(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.dropAudioStarted) return;
+    this.dropAudioStarted = true;
+    const now = this.ctx.currentTime;
+
+    // Twin-turbofan low rumble (filtered noise + sub saw)
+    const jetNoise = this.ctx.createBufferSource();
+    jetNoise.buffer = this.noiseBuffer;
+    jetNoise.loop = true;
+    const jetLp = this.ctx.createBiquadFilter();
+    jetLp.type = 'lowpass';
+    jetLp.frequency.setValueAtTime(240, now);
+    const jetG = this.ctx.createGain();
+    jetG.gain.setValueAtTime(0.0001, now);
+    jetNoise.connect(jetLp);
+    jetLp.connect(jetG);
+    jetG.connect(this.sfxGain);
+    jetNoise.start(now);
+    this.jetEngineGain = jetG;
+
+    // Subtle high-bypass turbine whine
+    const whineOsc = this.ctx.createOscillator();
+    whineOsc.type = 'sine';
+    whineOsc.frequency.setValueAtTime(195, now);
+    const whineBp = this.ctx.createBiquadFilter();
+    whineBp.type = 'bandpass';
+    whineBp.frequency.setValueAtTime(220, now);
+    whineBp.Q.setValueAtTime(3.2, now);
+    const whineG = this.ctx.createGain();
+    whineG.gain.setValueAtTime(0.0001, now);
+    whineOsc.connect(whineBp);
+    whineBp.connect(whineG);
+    whineG.connect(this.sfxGain);
+    whineOsc.start(now);
+    this.jetWhineOsc = whineOsc;
+    this.jetWhineGain = whineG;
+
+    // High-altitude wind rush for freefall & parachute glide
+    const windSrc = this.ctx.createBufferSource();
+    windSrc.buffer = this.noiseBuffer;
+    windSrc.loop = true;
+    const windBp = this.ctx.createBiquadFilter();
+    windBp.type = 'bandpass';
+    windBp.frequency.setValueAtTime(520, now);
+    windBp.Q.setValueAtTime(0.85, now);
+    const windG = this.ctx.createGain();
+    windG.gain.setValueAtTime(0.0001, now);
+    windSrc.connect(windBp);
+    windBp.connect(windG);
+    windG.connect(this.sfxGain);
+    windSrc.start(now);
+    this.windRushFilter = windBp;
+    this.windRushGain = windG;
+  }
+
+  public updateDropAudio(
+    phase: 'plane' | 'freefall' | 'parachute' | 'ground',
+    planeDistance = 0
+  ): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (this.ctx.state !== 'running') return;
+    this.ensureDropAudioNodes();
+    if (!this.jetEngineGain || !this.jetWhineGain || !this.jetWhineOsc || !this.windRushGain || !this.windRushFilter) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const distAtten = Math.max(0, Math.min(1, 1 - planeDistance / 280));
+
+    if (phase === 'plane') {
+      this.jetEngineGain.gain.setTargetAtTime(0.32, now, 0.2);
+      this.jetWhineGain.gain.setTargetAtTime(0.085, now, 0.25);
+      this.jetWhineOsc.frequency.setTargetAtTime(205, now, 0.35);
+      this.windRushGain.gain.setTargetAtTime(0.06, now, 0.25);
+      this.windRushFilter.frequency.setTargetAtTime(340, now, 0.25);
+    } else if (phase === 'freefall') {
+      this.jetEngineGain.gain.setTargetAtTime(0.22 * distAtten, now, 0.25);
+      this.jetWhineGain.gain.setTargetAtTime(0.06 * distAtten, now, 0.25);
+      this.jetWhineOsc.frequency.setTargetAtTime(165, now, 0.4);
+      this.windRushGain.gain.setTargetAtTime(0.36, now, 0.14);
+      this.windRushFilter.frequency.setTargetAtTime(880, now, 0.2);
+    } else if (phase === 'parachute') {
+      this.jetEngineGain.gain.setTargetAtTime(0.14 * distAtten, now, 0.3);
+      this.jetWhineGain.gain.setTargetAtTime(0.03 * distAtten, now, 0.3);
+      this.windRushGain.gain.setTargetAtTime(0.14, now, 0.28);
+      this.windRushFilter.frequency.setTargetAtTime(420, now, 0.28);
+    } else {
+      this.jetEngineGain.gain.setTargetAtTime(0.0001, now, 0.35);
+      this.jetWhineGain.gain.setTargetAtTime(0.0001, now, 0.35);
+      this.windRushGain.gain.setTargetAtTime(0.0001, now, 0.35);
+    }
+  }
+
+  public stopDropAudio(): void {
+    this.updateDropAudio('ground', 999);
+  }
+
+  public playJumpWhoosh(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1100, now);
+    bp.frequency.exponentialRampToValueAtTime(280, now + 0.45);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.34, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, 0, 0.52);
+  }
+
+  public playParachuteOpen(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    // Crisp fabric snap + deep canopy billow boom
+    const snap = this.ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920, now);
+    bp.frequency.exponentialRampToValueAtTime(190, now + 0.38);
+    bp.Q.setValueAtTime(1.1, now);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.46, now + 0.035);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    snap.connect(bp);
+    bp.connect(sg);
+    sg.connect(this.sfxGain);
+    snap.start(now, 0, 0.46);
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.28, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(og);
+    og.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  public playLandingThud(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.16);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
   public dispose(): void {
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
     }
     this.droneStarted = false;
+    this.dropAudioStarted = false;
+    this.jetEngineGain = null;
+    this.jetWhineGain = null;
+    this.jetWhineOsc = null;
+    this.windRushGain = null;
+    this.windRushFilter = null;
   }
 }

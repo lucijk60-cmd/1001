@@ -501,6 +501,22 @@ export interface BrHudSnapshot {
   // Optical ADS telemetry
   activeOptic?: 'none' | 'red_dot' | 'holo' | '2x' | '4x' | '8x';
   opticLabel?: string;
+  // Biman A310-300 airborne drop & parachute telemetry
+  dropState?: {
+    phase: 'plane' | 'freefall' | 'parachute' | 'ground';
+    altitude: number;
+    verticalSpeed: number;
+    canEject: boolean;
+    canDeployChute: boolean;
+    planeProgress: number;
+    planeX: number;
+    planeZ: number;
+    planeYaw: number;
+    routeStartX: number;
+    routeStartZ: number;
+    routeEndX: number;
+    routeEndZ: number;
+  };
 }
 
 export interface LiveHudSnapshot {

@@ -6,6 +6,7 @@ import {
   Heart,
   Map as MapIcon,
   Pause,
+  Plane,
   Shield,
   ShieldAlert,
   Skull,
@@ -36,6 +37,8 @@ interface ShooterHudProps {
   onSkill: () => void;
   onInteract: () => void;
   onWardWall?: () => void;
+  onEjectFromPlane?: () => void;
+  onDeployParachute?: () => void;
 }
 
 const COMPASS_LABELS: Array<{ deg: number; label: string; major?: boolean }> = [
@@ -64,6 +67,8 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
   onSkill,
   onInteract,
   onWardWall,
+  onEjectFromPlane,
+  onDeployParachute,
 }) => {
   const miniCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -205,6 +210,38 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
       }
     }
 
+    // Biman A310-300 flight path line & plane marker on minimap
+    if (hud.dropState) {
+      const [sx, sz] = toMini(hud.dropState.routeStartX, hud.dropState.routeStartZ);
+      const [ex, ez] = toMini(hud.dropState.routeEndX, hud.dropState.routeEndZ);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sz);
+      ctx.lineTo(ex, ez);
+      ctx.stroke();
+      ctx.restore();
+
+      const [px, pz] = toMini(hud.dropState.planeX, hud.dropState.planeZ);
+      ctx.save();
+      ctx.translate(px, pz);
+      ctx.rotate(-hud.dropState.planeYaw);
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(5.5, 3);
+      ctx.lineTo(1.5, 2.5);
+      ctx.lineTo(1.5, 6);
+      ctx.lineTo(-1.5, 6);
+      ctx.lineTo(-1.5, 2.5);
+      ctx.lineTo(-5.5, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Player chevron at center rotated by yaw
     ctx.save();
     ctx.translate(half, half);
@@ -258,6 +295,70 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
             boxShadow: 'inset 0 0 110px rgba(220,38,38,0.58)',
           }}
         />
+      )}
+
+      {/* Biman Bangladesh Airlines Airbus A310-300 Airborne Drop & Parachute HUD */}
+      {hud.dropState && hud.dropState.phase !== 'ground' && (
+        <>
+          <div className="pointer-events-none fixed left-1/2 top-9 z-20 flex -translate-x-1/2 items-center gap-2.5 border border-[#0f6b3e]/70 bg-[#0b0e13]/90 px-3 py-1 font-mono-num text-[10px] text-[#eceef2] sm:top-11">
+            <span className="flex items-center gap-1 font-semibold text-[#fca5a5]">
+              <Plane className="h-3.5 w-3.5 text-[#ef4444]" />
+              BIMAN A310-300
+            </span>
+            <span className="h-3 w-px bg-white/20" />
+            <span className="uppercase tracking-wider text-emerald-300">
+              {hud.dropState.phase === 'plane'
+                ? 'ON BOARD'
+                : hud.dropState.phase === 'freefall'
+                  ? 'FREEFALL'
+                  : 'PARACHUTE'}
+            </span>
+            <span className="h-3 w-px bg-white/20" />
+            <span>ALT {hud.dropState.altitude}m</span>
+            <span className="hidden text-[#9aa3b2] sm:inline">
+              {hud.dropState.verticalSpeed} m/s
+            </span>
+          </div>
+
+          <div className="pointer-events-auto fixed bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-20">
+            {hud.dropState.phase === 'plane' && (
+              <button
+                type="button"
+                onClick={onEjectFromPlane}
+                className="flex items-center gap-2 border border-amber-300/80 bg-[#b91c1c] px-5 py-2.5 font-display text-sm font-bold tracking-wider text-white uppercase hover:bg-[#dc2626] active:scale-95"
+              >
+                <Plane className="h-4 w-4" />
+                EJECT / JUMP [SPACE]
+              </button>
+            )}
+            {hud.dropState.phase === 'freefall' && (
+              <>
+                <button
+                  type="button"
+                  onClick={onDeployParachute}
+                  disabled={!hud.dropState.canDeployChute}
+                  className={`flex items-center gap-2 border px-5 py-2 font-display text-xs font-bold tracking-wider uppercase transition-colors sm:text-sm ${
+                    hud.dropState.canDeployChute
+                      ? 'border-emerald-300 bg-[#0f6b3e] text-white hover:bg-[#15803d] active:scale-95'
+                      : 'border-white/20 bg-[#0b0e13]/85 text-[#9aa3b2]'
+                  }`}
+                >
+                  {hud.dropState.canDeployChute
+                    ? 'OPEN PARACHUTE [SPACE]'
+                    : `AUTO-CHUTE AT 28m (${hud.dropState.altitude}m)`}
+                </button>
+                <span className="bg-black/65 px-2 py-0.5 font-mono-num text-[9px] text-[#cbd5e1]">
+                  Steer with WASD / Joystick
+                </span>
+              </>
+            )}
+            {hud.dropState.phase === 'parachute' && (
+              <div className="border border-emerald-400/50 bg-[#0b0e13]/88 px-3.5 py-1.5 font-mono-num text-[10px] font-semibold tracking-wider text-emerald-200 uppercase">
+                Parachute Open · Steer to land ({hud.dropState.altitude}m)
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {/* 3D->2D Floating Damage Popups */}

@@ -6,6 +6,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { HorrorAudioEngine } from './audio';
 import {
+  buildBimanA310Plane,
+  buildParachuteMesh,
+  type BimanPlaneRig,
+  type ParachuteRig,
+} from './bimanPlane3D';
+import {
   BD_DISTRICTS,
   getBangladeshTerrainHeight,
   getBridgeDeckHeightAt,
@@ -412,6 +418,20 @@ export class BattleRoyaleEngine {
   private killFeed: KillFeedItem[] = [];
   private killFeedSeq = 1;
   private lootSeq = 1;
+
+  // Biman Bangladesh Airlines Airbus A310-300 drop & parachute state
+  private dropPhase: 'plane' | 'freefall' | 'parachute' | 'ground' = 'ground';
+  private bimanPlane: BimanPlaneRig | null = null;
+  private parachuteRig: ParachuteRig | null = null;
+  private planeRouteStart = { x: -160, z: -150 };
+  private planeRouteEnd = { x: 160, z: 150 };
+  private planeAltitude = 92;
+  private planeProgress = 0;
+  private planeX = 0;
+  private planeZ = 0;
+  private planeYaw = 0;
+  private chuteOpenAmount = 0;
+  private defaultFogDensity = 0.011;
 
   // Cursed Zone state
   private zonePhase = 0;
@@ -922,8 +942,88 @@ export class BattleRoyaleEngine {
     this.resetMatch(mode, true);
     this.setScreen('playing');
     const modeDef = GAME_MODES.find((m) => m.id === mode);
-    this.showToast(`${modeDef?.name ?? mode} — Offline AI Match started!`);
+    const isBr =
+      mode === 'br_solo' ||
+      mode === 'br_duo' ||
+      mode === 'br_squad' ||
+      mode === 'ranked_survival';
+    if (isBr) {
+      this.showToast('Biman A310-300 airborne — Press [SPACE] or EJECT to jump!');
+    } else {
+      this.showToast(`${modeDef?.name ?? mode} — Offline AI Match started!`);
+    }
     this.emitHudSnapshot();
+  }
+
+  public ejectFromPlane(): void {
+    if (this.matchEnded || this.screen !== 'playing' || this.dropPhase !== 'plane') return;
+    this.dropPhase = 'freefall';
+    this.px = this.planeX;
+    this.pz = this.planeZ;
+    this.py = this.planeAltitude - 3.2;
+    this.pvx = -Math.sin(this.planeYaw) * 9.5;
+    this.pvz = -Math.cos(this.planeYaw) * 9.5;
+    this.pvy = -12.5;
+    this.grounded = false;
+    this.swimming = false;
+    this.aiming = false;
+    this.firingHeld = false;
+    this.crouching = false;
+    this.camYaw = this.planeYaw;
+    this.camPitch = 0.56;
+    this.audio.playJumpWhoosh();
+    this.showToast('Freefall! Steer to your landing zone — Parachute opens at 28m.');
+    this.emitHudSnapshot();
+  }
+
+  public deployParachute(): void {
+    if (this.matchEnded || this.screen !== 'playing' || this.dropPhase !== 'freefall') return;
+    const groundY = Math.max(0, getWalkableHeightAt(this.px, this.pz));
+    const alt = this.py - groundY;
+    if (alt > 52) {
+      this.showToast('Too high — Parachute unlocks below 52m!');
+      return;
+    }
+    this.activateParachute();
+  }
+
+  private activateParachute(): void {
+    if (this.dropPhase !== 'freefall') return;
+    this.dropPhase = 'parachute';
+    this.chuteOpenAmount = 0.05;
+    if (!this.parachuteRig) {
+      this.parachuteRig = buildParachuteMesh();
+      this.playerRig.root.add(this.parachuteRig.root);
+    }
+    this.parachuteRig.root.visible = true;
+    this.parachuteRig.setOpenAmount(0.05);
+    this.pvy = -6.2;
+    this.camPitch = 0.34;
+    this.audio.playParachuteOpen();
+    this.showToast('Parachute deployed! Glide safely to the ground.');
+    this.emitHudSnapshot();
+  }
+
+  private cleanupDropEntities(): void {
+    if (this.bimanPlane) {
+      this.scene.remove(this.bimanPlane.root);
+      this.bimanPlane.dispose();
+      this.bimanPlane = null;
+    }
+    if (this.parachuteRig) {
+      this.playerRig.root.remove(this.parachuteRig.root);
+      this.parachuteRig.dispose();
+      this.parachuteRig = null;
+    }
+    this.dropPhase = 'ground';
+    this.chuteOpenAmount = 0;
+    this.playerRig.root.rotation.order = 'XYZ';
+    this.playerRig.root.rotation.x = 0;
+    this.playerRig.root.rotation.z = 0;
+    this.audio.stopDropAudio();
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = this.defaultFogDensity;
+    }
   }
 
   private clearDynamicEntities(): void {
@@ -972,6 +1072,8 @@ export class BattleRoyaleEngine {
       disposeObjectTree(this.airdrop.mesh, this.sharedMaterials);
       this.airdrop = null;
     }
+
+    this.cleanupDropEntities();
   }
 
   private resetMatch(mode: GameModeId, isLiveStart: boolean): void {
@@ -1149,6 +1251,47 @@ export class BattleRoyaleEngine {
           kills: 0,
           movingSpeed: 0,
         });
+      }
+
+      // Launch Biman Bangladesh Airlines Airbus A310-300 airborne flight path across map
+      const angle = Math.random() * Math.PI * 2;
+      const distR = 165;
+      const crossOffset = (Math.random() - 0.5) * 38;
+      const cx = dhaka.x + Math.cos(angle + Math.PI / 2) * crossOffset;
+      const cz = dhaka.z + Math.sin(angle + Math.PI / 2) * crossOffset;
+      this.planeRouteStart = {
+        x: cx - Math.cos(angle) * distR,
+        z: cz - Math.sin(angle) * distR,
+      };
+      this.planeRouteEnd = {
+        x: cx + Math.cos(angle) * distR,
+        z: cz + Math.sin(angle) * distR,
+      };
+      this.planeAltitude = 88;
+      this.planeProgress = 0.0;
+      this.planeX = this.planeRouteStart.x;
+      this.planeZ = this.planeRouteStart.z;
+      this.planeYaw = Math.atan2(
+        -(this.planeRouteEnd.x - this.planeRouteStart.x),
+        -(this.planeRouteEnd.z - this.planeRouteStart.z)
+      );
+
+      this.bimanPlane = buildBimanA310Plane(Math.min(this.renderer.capabilities.getMaxAnisotropy(), 8));
+      this.bimanPlane.root.position.set(this.planeX, this.planeAltitude, this.planeZ);
+      this.bimanPlane.root.rotation.y = this.planeYaw;
+      this.scene.add(this.bimanPlane.root);
+
+      this.dropPhase = 'plane';
+      this.px = this.planeX;
+      this.pz = this.planeZ;
+      this.py = this.planeAltitude;
+      this.grounded = false;
+      this.swimming = false;
+      this.camYaw = this.planeYaw;
+      this.camPitch = 0.24;
+      this.pyaw = this.planeYaw;
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.density = 0.0042;
       }
     }
 
@@ -1356,7 +1499,17 @@ export class BattleRoyaleEngine {
   }
 
   public triggerJump(): void {
-    if (this.matchEnded || this.screen !== 'playing' || !this.grounded || this.stamina < 10) return;
+    if (this.matchEnded || this.screen !== 'playing') return;
+    if (this.dropPhase === 'plane') {
+      this.ejectFromPlane();
+      return;
+    }
+    if (this.dropPhase === 'freefall') {
+      this.deployParachute();
+      return;
+    }
+    if (this.dropPhase === 'parachute') return;
+    if (!this.grounded || this.stamina < 10) return;
     this.pvy = 6.0;
     this.grounded = false;
     this.crouching = false;
@@ -2516,13 +2669,50 @@ export class BattleRoyaleEngine {
       }
     }
 
-    // Hold-to-fire automatic weapons (disabled after match ends)
-    if (this.firingHeld && !this.matchEnded) {
+    // Advance Biman Bangladesh Airlines A310-300 plane flight while active in sky
+    if (this.bimanPlane) {
+      const routeLen = Math.max(
+        1,
+        Math.hypot(
+          this.planeRouteEnd.x - this.planeRouteStart.x,
+          this.planeRouteEnd.z - this.planeRouteStart.z
+        )
+      );
+      this.planeProgress += (18.5 * dt) / routeLen;
+      this.planeX = THREE.MathUtils.lerp(this.planeRouteStart.x, this.planeRouteEnd.x, this.planeProgress);
+      this.planeZ = THREE.MathUtils.lerp(this.planeRouteStart.z, this.planeRouteEnd.z, this.planeProgress);
+      this.bimanPlane.root.position.set(
+        this.planeX,
+        this.planeAltitude + Math.sin(elapsed * 0.8) * 0.45,
+        this.planeZ
+      );
+      this.bimanPlane.root.rotation.y = this.planeYaw;
+      this.bimanPlane.root.rotation.z = Math.sin(elapsed * 0.45) * 0.025;
+      this.bimanPlane.update(dt, elapsed, this.planeProgress >= 0.08 && this.planeProgress <= 0.96);
+
+      const distToPlane = Math.hypot(this.planeX - this.px, this.py - this.planeAltitude, this.planeZ - this.pz);
+      this.audio.updateDropAudio(this.dropPhase, distToPlane);
+
+      if (this.dropPhase === 'plane' && this.planeProgress >= 0.96) {
+        this.ejectFromPlane();
+      }
+      if (this.planeProgress >= 1.38 && this.dropPhase !== 'plane') {
+        this.scene.remove(this.bimanPlane.root);
+        this.bimanPlane.dispose();
+        this.bimanPlane = null;
+        if (this.dropPhase === 'ground') {
+          this.audio.stopDropAudio();
+        }
+      }
+    }
+
+    // Hold-to-fire automatic weapons (disabled during airborne drop or after match ends)
+    if (this.firingHeld && !this.matchEnded && this.dropPhase === 'ground') {
       const slot = this.weaponSlots[this.activeSlot];
       if (slot && WEAPON_CATALOG[slot.weaponId]?.auto) this.tryFireWeapon();
     }
 
-    // --- MOVEMENT (frozen on match end / death overlay) ---
+    // --- MOVEMENT (airborne plane/freefall/parachute OR ground) ---
     let fwd = 0;
     let right = 0;
     if (!this.matchEnded) {
@@ -2538,6 +2728,139 @@ export class BattleRoyaleEngine {
     if (len > 1) {
       fwd /= len;
       right /= len;
+    }
+
+    if (this.dropPhase !== 'ground') {
+      // Airborne state machine (Biman A310-300 -> Freefall -> Parachute -> Ground)
+      if (this.dropPhase === 'plane') {
+        this.px = this.planeX;
+        this.pz = this.planeZ;
+        this.py = this.planeAltitude;
+        this.playerRig.root.visible = false;
+        const pDist = 34;
+        const lx = -Math.sin(this.camYaw) * Math.cos(this.camPitch);
+        const ly = -Math.sin(this.camPitch);
+        const lz = -Math.cos(this.camYaw) * Math.cos(this.camPitch);
+        this.camera.position.set(
+          this.planeX - lx * pDist,
+          this.planeAltitude - ly * pDist + 5.5,
+          this.planeZ - lz * pDist
+        );
+        this.camera.lookAt(this.planeX, this.planeAltitude + 0.5, this.planeZ);
+        if (Math.abs(this.camera.fov - 66) > 0.1) {
+          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 66, 8, dt);
+          this.camera.updateProjectionMatrix();
+        }
+        return;
+      }
+
+      const sinY = Math.sin(this.camYaw);
+      const cosY = Math.cos(this.camYaw);
+      const steerSpeed = this.dropPhase === 'freefall' ? 16.5 : 11.2;
+      const targetVx = (-sinY * fwd + cosY * right) * steerSpeed;
+      const targetVz = (-cosY * fwd - sinY * right) * steerSpeed;
+      this.pvx = THREE.MathUtils.damp(this.pvx, targetVx, this.dropPhase === 'freefall' ? 2.4 : 3.2, dt);
+      this.pvz = THREE.MathUtils.damp(this.pvz, targetVz, this.dropPhase === 'freefall' ? 2.4 : 3.2, dt);
+      this.px = THREE.MathUtils.clamp(this.px + this.pvx * dt, -155, 155);
+      this.pz = THREE.MathUtils.clamp(this.pz + this.pvz * dt, -155, 155);
+
+      const bridgeH = getBridgeDeckHeightAt(this.px, this.pz);
+      const terrainH = getBangladeshTerrainHeight(this.px, this.pz);
+      const groundY = bridgeH !== null && bridgeH > terrainH ? bridgeH : terrainH;
+      const alt = Math.max(0, this.py - groundY);
+
+      if (this.dropPhase === 'freefall') {
+        const diveBoost = fwd > 0.2 ? 3.5 : 0;
+        const targetVy = -(18.5 + diveBoost);
+        this.pvy = THREE.MathUtils.damp(this.pvy, targetVy, 2.2, dt);
+        this.py += this.pvy * dt;
+
+        // Auto-deploy Free Fire-style parachute at 28m altitude
+        if (this.py - groundY <= 28) {
+          this.activateParachute();
+        }
+      } else {
+        // Parachute gliding
+        this.pvy = THREE.MathUtils.damp(this.pvy, -6.2, 4.5, dt);
+        this.py += this.pvy * dt;
+        this.chuteOpenAmount = Math.min(1.04, THREE.MathUtils.damp(this.chuteOpenAmount, 1.0, 5.8, dt));
+        if (this.parachuteRig) {
+          this.parachuteRig.setOpenAmount(this.chuteOpenAmount);
+          this.parachuteRig.canopy.rotation.z = -right * 0.22 + Math.sin(elapsed * 2.4) * 0.04;
+          this.parachuteRig.canopy.rotation.x = fwd * 0.14;
+        }
+      }
+
+      // Update airborne character orientation & pose
+      this.playerRig.root.visible = true;
+      this.playerRig.root.position.set(this.px, this.py, this.pz);
+      this.playerRig.root.rotation.order = 'YXZ';
+      this.playerRig.root.rotation.y = this.camYaw;
+      const targetPitch = this.dropPhase === 'freefall' ? 1.08 + fwd * 0.18 : 0.12 + fwd * 0.12;
+      const targetRoll = this.dropPhase === 'freefall' ? -right * 0.42 : -right * 0.2 + Math.sin(elapsed * 2.2) * 0.03;
+      this.playerRig.root.rotation.x = THREE.MathUtils.damp(this.playerRig.root.rotation.x, targetPitch, 6, dt);
+      this.playerRig.root.rotation.z = THREE.MathUtils.damp(this.playerRig.root.rotation.z, targetRoll, 6, dt);
+      updateHumanoidAnimation(this.playerRig, {
+        dt,
+        elapsed,
+        speed: this.dropPhase === 'freefall' ? 0 : 2.5,
+        sprinting: false,
+        crouching: false,
+        grounded: false,
+        aiming: false,
+        swimming: false,
+        reloading: false,
+        healing: false,
+        dead: false,
+        pitch: 0,
+        lobbyIdle: false,
+      });
+
+      // Skydiving / Parachute chase camera
+      const airDist = this.dropPhase === 'freefall' ? 6.2 : 8.4;
+      const airHeight = this.dropPhase === 'freefall' ? 2.8 : 2.2;
+      const lx = -Math.sin(this.camYaw) * Math.cos(this.camPitch);
+      const ly = -Math.sin(this.camPitch);
+      const lz = -Math.cos(this.camYaw) * Math.cos(this.camPitch);
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, this.px - lx * airDist, 10, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, this.py + airHeight - ly * airDist, 10, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.pz - lz * airDist, 10, dt);
+      this.camera.lookAt(this.px, this.py + (this.dropPhase === 'parachute' ? 2.0 : 0.6), this.pz);
+
+      const targetAirFov = this.dropPhase === 'freefall' ? 74 : 66;
+      if (Math.abs(this.camera.fov - targetAirFov) > 0.1) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetAirFov, 6, dt);
+        this.camera.updateProjectionMatrix();
+      }
+
+      // Check touchdown!
+      if (this.py <= groundY + 0.08 || alt <= 0.08) {
+        this.py = groundY;
+        this.pvy = 0;
+        this.pvx *= 0.2;
+        this.pvz *= 0.2;
+        this.grounded = true;
+        this.swimming = bridgeH === null && terrainH < -0.25;
+        this.dropPhase = 'ground';
+        this.playerRig.root.rotation.order = 'XYZ';
+        this.playerRig.root.rotation.x = 0;
+        this.playerRig.root.rotation.z = 0;
+        if (this.parachuteRig) {
+          this.playerRig.root.remove(this.parachuteRig.root);
+          this.parachuteRig.dispose();
+          this.parachuteRig = null;
+        }
+        this.playerRig.animState.landSquash = 0.85;
+        this.audio.playLandingThud();
+        this.audio.stopDropAudio();
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.density = this.defaultFogDensity;
+        }
+        this.camPitch = 0.14;
+        this.showToast('Landed safely! Loot weapons and survive!');
+        this.emitHudSnapshot();
+      }
+      return;
     }
 
     this.sprinting =
@@ -3317,6 +3640,26 @@ export class BattleRoyaleEngine {
       recentElims: this.recentElims,
       activeOptic: this.getCurrentOptic().id,
       opticLabel: this.getCurrentOptic().label,
+      dropState:
+        this.dropPhase !== 'ground'
+          ? {
+              phase: this.dropPhase,
+              altitude: Math.max(0, Math.round(this.py - getWalkableHeightAt(this.px, this.pz))),
+              verticalSpeed: Math.max(0, Math.round(Math.abs(this.pvy))),
+              canEject: this.dropPhase === 'plane',
+              canDeployChute:
+                this.dropPhase === 'freefall' &&
+                this.py - getWalkableHeightAt(this.px, this.pz) <= 52,
+              planeProgress: Math.min(1, Math.max(0, this.planeProgress)),
+              planeX: this.planeX,
+              planeZ: this.planeZ,
+              planeYaw: this.planeYaw,
+              routeStartX: this.planeRouteStart.x,
+              routeStartZ: this.planeRouteStart.z,
+              routeEndX: this.planeRouteEnd.x,
+              routeEndZ: this.planeRouteEnd.z,
+            }
+          : undefined,
     });
   }
 

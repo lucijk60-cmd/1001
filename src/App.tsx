@@ -1300,6 +1300,8 @@ export default function App() {
           onSkill={() => brEngineRef.current?.triggerSkill()}
           onInteract={() => brEngineRef.current?.triggerInteract()}
           onWardWall={() => brEngineRef.current?.deployWardWall()}
+          onEjectFromPlane={() => brEngineRef.current?.ejectFromPlane()}
+          onDeployParachute={() => brEngineRef.current?.deployParachute()}
         />
       )}
 
