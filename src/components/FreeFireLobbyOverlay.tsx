@@ -353,9 +353,9 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
         <button
           type="button"
           onClick={() => onOpenModal('profile')}
-          className="flex items-center gap-2 border border-white/14 bg-[#0b0e13]/88 py-1 pr-2.5 pl-1.5 text-left transition-colors hover:border-[#94a3b8]/45 sm:gap-2.5 sm:py-1.5 sm:pr-3 sm:pl-2 [@media(max-height:520px)]:py-1"
+          className="flex items-center gap-2 border border-white/14 bg-[#0b0e13]/88 py-1 pr-2.5 pl-1.5 text-left transition-colors hover:border-[#94a3b8]/45 sm:gap-2.5 sm:py-1.5 sm:pr-3 sm:pl-2 [@media(max-height:620px)]:py-1"
         >
-          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center border border-white/18 bg-[#141922] font-display text-xs font-semibold text-[#eceef2] sm:h-10 sm:w-10 [@media(max-height:520px)]:h-7 [@media(max-height:520px)]:w-7">
+          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center border border-white/18 bg-[#141922] font-display text-xs font-semibold text-[#eceef2] sm:h-10 sm:w-10 [@media(max-height:620px)]:h-7 [@media(max-height:620px)]:w-7">
             {initials}
             <span className="absolute -right-1 -bottom-1 bg-[#9b2121] px-1 font-mono-num text-[8px] font-bold leading-tight text-white">
               {rank}
@@ -363,7 +363,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="max-w-[100px] truncate text-xs font-semibold text-[#eceef2] sm:max-w-[144px] sm:text-[13px] [@media(max-height:520px)]:text-[11px]">
+              <span className="max-w-[100px] truncate text-xs font-semibold text-[#eceef2] sm:max-w-[144px] sm:text-[13px] [@media(max-height:620px)]:text-[11px]">
                 {playerName}
               </span>
               <span className="hidden font-mono-num text-[9px] text-[#9aa3b2] sm:inline">
@@ -387,7 +387,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           <button
             type="button"
             onClick={() => onOpenModal('ff_pass')}
-            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:520px)]:h-8"
+            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:620px)]:h-8"
           >
             <Crown className="h-3.5 w-3.5 text-[#9aa3b2]" />
             <span className="hidden md:inline">Pass</span>
@@ -395,7 +395,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           <button
             type="button"
             onClick={() => onOpenModal('ff_events')}
-            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:520px)]:h-8"
+            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:620px)]:h-8"
           >
             <Target className="h-3.5 w-3.5 text-[#9aa3b2]" />
             <span className="hidden md:inline">Events</span>
@@ -408,7 +408,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           <button
             type="button"
             onClick={() => onOpenModal('ff_royale')}
-            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:520px)]:h-8"
+            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:620px)]:h-8"
           >
             <Gift className="h-3.5 w-3.5 text-[#9aa3b2]" />
             <span className="hidden md:inline">Vault</span>
@@ -416,7 +416,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           <button
             type="button"
             onClick={() => onOpenModal('ff_rank')}
-            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:520px)]:h-8"
+            className="flex h-8 items-center gap-1.5 border border-white/14 bg-[#0b0e13]/84 px-2 text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:px-2.5 [@media(max-height:620px)]:h-8"
           >
             <Shield className="h-3.5 w-3.5 text-[#9aa3b2]" />
             <span className="hidden md:inline">Rank</span>
@@ -428,14 +428,14 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
       <div className="safe-top-right pointer-events-auto fixed z-20 flex items-center gap-1 sm:gap-1.5">
         <div
           title="Diamonds (Extraction Currency)"
-          className="flex h-8 items-center gap-1 border border-white/14 bg-[#0b0e13]/88 px-2 font-mono-num text-xs tabular-nums text-[#eceef2] sm:h-9 sm:gap-1.5 sm:px-2.5 [@media(max-height:520px)]:h-8"
+          className="flex h-8 items-center gap-1 border border-white/14 bg-[#0b0e13]/88 px-2 font-mono-num text-xs tabular-nums text-[#eceef2] sm:h-9 sm:gap-1.5 sm:px-2.5 [@media(max-height:620px)]:h-8"
         >
           <Diamond className="h-3.5 w-3.5 text-[#e2e8f0]" />
           <span className="font-semibold">{diamondWallet}</span>
         </div>
         <div
           title="Ghost Cores (Upgrades Currency)"
-          className="flex h-8 items-center gap-1 border border-[#47c1d6]/25 bg-[#0b1318]/88 px-2 font-mono-num text-xs tabular-nums text-[#9ee8f3] sm:h-9 sm:gap-1.5 sm:px-2.5 [@media(max-height:520px)]:h-8"
+          className="flex h-8 items-center gap-1 border border-[#47c1d6]/25 bg-[#0b1318]/88 px-2 font-mono-num text-xs tabular-nums text-[#9ee8f3] sm:h-9 sm:gap-1.5 sm:px-2.5 [@media(max-height:620px)]:h-8"
         >
           <Zap className="h-3.5 w-3.5 text-[#47c1d6]" />
           <span className="font-semibold">{ghostCores}</span>
@@ -445,7 +445,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           onClick={() => onOpenModal('account')}
           aria-label="Account"
           title="Account"
-          className="flex h-8 w-8 items-center justify-center border border-white/14 bg-[#0b0e13]/88 text-[#cbd5e1] transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:w-9 [@media(max-height:520px)]:h-8 [@media(max-height:520px)]:w-8"
+          className="flex h-8 w-8 items-center justify-center border border-white/14 bg-[#0b0e13]/88 text-[#cbd5e1] transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:w-9 [@media(max-height:620px)]:h-8 [@media(max-height:620px)]:w-8"
         >
           <ShieldCheck className="h-4 w-4" />
         </button>
@@ -454,7 +454,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
           onClick={() => onOpenModal('settings')}
           aria-label="Settings"
           title="Settings"
-          className="flex h-8 w-8 items-center justify-center border border-white/14 bg-[#0b0e13]/88 text-[#cbd5e1] transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:w-9 [@media(max-height:520px)]:h-8 [@media(max-height:520px)]:w-8"
+          className="flex h-8 w-8 items-center justify-center border border-white/14 bg-[#0b0e13]/88 text-[#cbd5e1] transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:w-9 [@media(max-height:620px)]:h-8 [@media(max-height:620px)]:w-8"
         >
           <Settings className="h-4 w-4" />
         </button>
@@ -465,7 +465,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
         <button
           type="button"
           onClick={() => onOpenModal('social')}
-          className="flex h-8 items-center gap-2 border border-white/14 bg-[#0b0e13]/84 px-2.5 text-left text-[10px] font-semibold tracking-wider text-[#eceef2] uppercase transition-colors hover:border-[#94a3b8]/45 sm:h-9 sm:text-[11px] [@media(max-height:520px)]:h-7 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:text-[9px]"
+          className="flex h-8 items-center gap-2 border border-white/14 bg-[#0b0e13]/84 px-2.5 text-left text-[10px] font-semibold tracking-wider text-[#eceef2] uppercase transition-colors hover:border-[#94a3b8]/45 sm:h-9 sm:text-[11px] [@media(max-height:620px)]:h-7 [@media(max-height:620px)]:px-2 [@media(max-height:620px)]:text-[9px]"
         >
           <Users className="h-3.5 w-3.5 shrink-0 text-[#9aa3b2]" />
           <span>Friends</span>
@@ -474,13 +474,13 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
         <button
           type="button"
           onClick={handleOpenInvite}
-          className="flex h-8 items-center gap-2 border border-white/14 bg-[#0b0e13]/84 px-2.5 text-left text-[10px] font-semibold tracking-wider text-[#eceef2] uppercase transition-colors hover:border-[#94a3b8]/45 sm:h-9 sm:text-[11px] [@media(max-height:520px)]:h-7 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:text-[9px]"
+          className="flex h-8 items-center gap-2 border border-white/14 bg-[#0b0e13]/84 px-2.5 text-left text-[10px] font-semibold tracking-wider text-[#eceef2] uppercase transition-colors hover:border-[#94a3b8]/45 sm:h-9 sm:text-[11px] [@media(max-height:620px)]:h-7 [@media(max-height:620px)]:px-2 [@media(max-height:620px)]:text-[9px]"
         >
           <UserPlus className="h-3.5 w-3.5 shrink-0 text-[#9aa3b2]" />
           <span>Invite</span>
         </button>
 
-        <div className="border border-white/14 bg-[#0b0e13]/84 px-2.5 py-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5">
+        <div className="border border-white/14 bg-[#0b0e13]/84 px-2.5 py-2 [@media(max-height:620px)]:px-2 [@media(max-height:620px)]:py-1.5">
           <div className="flex items-center justify-between text-[9px] font-semibold tracking-wider text-[#9aa3b2] uppercase">
             <span>{teamLabel}</span>
             <span className="font-mono-num tabular-nums text-[#eceef2]">
@@ -534,7 +534,7 @@ export const FreeFireLobbyOverlay: React.FC<FreeFireLobbyOverlayProps> = ({
         <button
           type="button"
           onClick={() => onOpenModal('multiplayer')}
-          className="flex h-8 items-center gap-2 border border-white/14 bg-[#0b0e13]/84 px-2.5 text-left text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:text-[11px] [@media(max-height:520px)]:h-7 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:text-[9px]"
+          className="flex h-8 items-center gap-2 border border-white/14 bg-[#0b0e13]/84 px-2.5 text-left text-[10px] font-semibold tracking-wider text-[#cbd5e1] uppercase transition-colors hover:border-[#94a3b8]/45 hover:text-white sm:h-9 sm:text-[11px] [@media(max-height:620px)]:h-7 [@media(max-height:620px)]:px-2 [@media(max-height:620px)]:text-[9px]"
         >
           <Server className="h-3.5 w-3.5 shrink-0 text-[#9aa3b2]" />
           <span>Server</span>

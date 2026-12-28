@@ -9,6 +9,7 @@ export type ModalPanel =
   | 'upgrades'
   | 'map'
   | 'feni_osm'
+  | 'naighor_gram'
   | 'settings'
   | 'hud_editor'
   | 'credits'

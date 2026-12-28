@@ -63,14 +63,14 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
       }}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-6"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-white/15 bg-[#0b0e13]">
+      <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden border border-white/15 bg-[#0b0e13]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 sm:px-5 sm:py-3.5">
           <div>
-            <h2 className="font-display text-lg font-semibold tracking-wide text-[#eceef2]">
+            <h2 className="font-display text-sm font-semibold tracking-wide text-[#eceef2] sm:text-lg">
               Character & Ghost Core Upgrades
             </h2>
-            <p className="mt-0.5 text-xs text-[#9aa3b2] font-mono-num">
+            <p className="mt-0.5 text-[10px] text-[#9aa3b2] font-mono-num sm:text-xs">
               {evolution.label} · {save.ghostCores} Ghost Cores · {save.diamondWallet} Diamonds
             </p>
           </div>
@@ -78,14 +78,14 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close character panel"
-            className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white sm:h-10 sm:w-10"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex flex-wrap items-center gap-1 border-b border-white/10 bg-[#080a0d] px-5 py-2">
+        <div className="flex flex-wrap items-center gap-1 border-b border-white/10 bg-[#080a0d] px-3 py-1.5 sm:px-5 sm:py-2">
           {([
             ['survivors', 'Survivors'],
             ['upgrades', 'Upgrades & Evolution'],

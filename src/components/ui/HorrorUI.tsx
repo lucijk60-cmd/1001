@@ -31,15 +31,15 @@ export const HorrorModalShell: React.FC<HorrorModalShellProps> = ({
     style={{ zIndex: 'var(--z-modal)' }}
   >
     <div
-      className={`flex max-h-[90vh] w-full ${maxWidthClass} flex-col overflow-hidden border border-[#94a3b8]/20 bg-[#0b0e13]`}
+      className={`flex max-h-[92dvh] w-full ${maxWidthClass} flex-col overflow-hidden border border-[#94a3b8]/20 bg-[#0b0e13]`}
     >
-      <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#080a0e] px-4 py-3 sm:px-5">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#080a0e] px-3 py-2 sm:gap-3 sm:px-5 sm:py-3 [@media(max-height:620px)]:px-3 [@media(max-height:620px)]:py-2">
         <div className="min-w-0">
-          <h2 className="truncate font-display text-base font-semibold tracking-[0.12em] text-[#eceef2] uppercase sm:text-lg">
+          <h2 className="truncate font-display text-sm font-semibold tracking-[0.12em] text-[#eceef2] uppercase sm:text-lg [@media(max-height:620px)]:text-sm">
             {title}
           </h2>
           {subtitle && (
-            <p className="mt-0.5 truncate text-[11px] text-[#9aa3b2]">{subtitle}</p>
+            <p className="mt-0.5 truncate text-[10px] text-[#9aa3b2] sm:text-[11px]">{subtitle}</p>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -48,7 +48,7 @@ export const HorrorModalShell: React.FC<HorrorModalShellProps> = ({
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="flex h-10 w-10 items-center justify-center border border-white/14 bg-[#12161e] text-[#cbd5e1] transition-colors hover:border-[#b82929]/70 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center border border-white/14 bg-[#12161e] text-[#cbd5e1] transition-colors hover:border-[#b82929]/70 hover:text-white sm:h-10 sm:w-10 [@media(max-height:620px)]:h-8 [@media(max-height:620px)]:w-8"
           >
             <X className="h-4 w-4" />
           </button>

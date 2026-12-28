@@ -22,10 +22,10 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Extraction Run Summary"
-      className="fixed inset-0 flex items-center justify-center bg-black/88 p-4"
+      className="fixed inset-0 flex items-center justify-center bg-black/88 p-2.5 sm:p-4"
       style={{ zIndex: 'var(--z-dialog)' }}
     >
-      <div className="w-full max-w-lg border border-[#94a3b8]/22 bg-[#0b0e13] p-6">
+      <div className="horror-scroll max-h-[92dvh] w-full max-w-lg border border-[#94a3b8]/22 bg-[#0b0e13] p-4 sm:p-6 [@media(max-height:620px)]:p-3.5">
         <div className="text-[11px] text-[#9aa3b2]">
           {summary.regionName} · {summary.survivalSeconds}s survived
         </div>

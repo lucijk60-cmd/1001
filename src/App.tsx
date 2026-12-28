@@ -4,6 +4,7 @@ import { CharacterModal } from './components/CharacterModal';
 import { CreditsModal } from './components/CreditsModal';
 import { CustomHudEditor } from './components/CustomHudEditor';
 import { FeniOsmModal } from './components/FeniOsmModal';
+import { HauntedVillage3D } from './components/HauntedVillage3D';
 import {
   FreeFireLobbyOverlay,
   type ProjectedLobbySlot,
@@ -166,7 +167,11 @@ export default function App() {
   });
   const computePortraitBlocked = () => {
     if (typeof window === 'undefined') return false;
-    const isPortrait = window.innerHeight > window.innerWidth;
+    const isPortraitDims = window.innerHeight > window.innerWidth;
+    const orientType = window.screen?.orientation?.type ?? '';
+    const isPortraitOrient = orientType.startsWith('portrait');
+    const isLandscapeOrient = orientType.startsWith('landscape');
+    const isPortrait = isLandscapeOrient ? false : isPortraitOrient || isPortraitDims;
     if (!isPortrait) return false;
     const touch =
       window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
@@ -186,6 +191,8 @@ export default function App() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   useEffect(() => {
+    let t1: number | undefined;
+    let t2: number | undefined;
     const updateDevice = () => {
       const mq = window.matchMedia('(pointer: coarse)');
       const touch = mq.matches || navigator.maxTouchPoints > 0;
@@ -200,12 +207,22 @@ export default function App() {
         hospitalEngineRef.current?.setScreen('paused');
       }
     };
+    const onOrientationChange = () => {
+      updateDevice();
+      // Android Chrome often lags updating innerWidth/innerHeight after orientationchange
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      t1 = window.setTimeout(updateDevice, 160);
+      t2 = window.setTimeout(updateDevice, 380);
+    };
     updateDevice();
     window.addEventListener('resize', updateDevice);
-    window.addEventListener('orientationchange', updateDevice);
+    window.addEventListener('orientationchange', onOrientationChange);
     return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener('resize', updateDevice);
-      window.removeEventListener('orientationchange', updateDevice);
+      window.removeEventListener('orientationchange', onOrientationChange);
     };
   }, []);
 
@@ -1355,9 +1372,9 @@ export default function App() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowIOSGuide(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
         >
-          <div className="w-full max-w-sm border border-white/20 bg-[#0b0e13] p-5 text-xs text-[#cbd5e1]">
+          <div className="horror-scroll max-h-[90dvh] w-full max-w-sm border border-white/20 bg-[#0b0e13] p-4 text-xs text-[#cbd5e1] sm:p-5">
             <h3 className="font-display text-base font-semibold text-white">
               Install on iPhone / iPad
             </h3>
@@ -1402,9 +1419,9 @@ export default function App() {
 
       {/* ==================== PAUSE OVERLAY ==================== */}
       {screen === 'paused' && modal === null && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/74 p-4">
-          <div className="w-full max-w-sm border border-white/15 bg-[#0b0e13] p-6 text-center">
-            <h2 className="font-display text-2xl font-semibold tracking-wider text-white">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/74 p-3 sm:p-4">
+          <div className="horror-scroll max-h-[92dvh] w-full max-w-sm border border-white/15 bg-[#0b0e13] p-4 text-center sm:p-6 [@media(max-height:620px)]:max-w-md [@media(max-height:620px)]:p-4">
+            <h2 className="font-display text-xl font-semibold tracking-wider text-white sm:text-2xl">
               Paused
             </h2>
             <p className="mt-1 text-xs text-[#8e99aa]">
@@ -1412,11 +1429,11 @@ export default function App() {
                 ? brHud?.districtName ?? selectedModeDef.name
                 : hospHud?.currentRoomName ?? 'Chapter 1: The Abandoned Hospital'}
             </p>
-            <div className="mt-5 grid gap-2">
+            <div className="mt-4 grid gap-2 sm:mt-5 [@media(max-height:620px)]:grid-cols-2">
               <button
                 type="button"
                 onClick={handleResume}
-                className="bg-[#c23030] py-2.5 text-sm font-semibold text-white hover:bg-[#a62626]"
+                className="bg-[#c23030] py-2.5 text-sm font-semibold text-white hover:bg-[#a62626] [@media(max-height:620px)]:col-span-2 [@media(max-height:620px)]:py-2"
               >
                 Resume
               </button>
@@ -1453,7 +1470,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleReturnToLobby}
-                className="mt-2 border border-white/10 py-2 text-xs text-[#9aa3b2] hover:text-white"
+                className="border border-white/10 py-2 text-xs text-[#9aa3b2] hover:text-white [@media(max-height:620px)]:col-span-2"
               >
                 Return to Lobby
               </button>
@@ -1467,6 +1484,7 @@ export default function App() {
         <ModeSelectModal
           selectedMode={save.selectedMode}
           onSelectMode={(modeId) => commitSave(selectMode(saveRef.current, modeId))}
+          onOpenNaighorGram={() => handleOpenModal('naighor_gram')}
           onClose={handleCloseModal}
         />
       )}
@@ -1662,10 +1680,13 @@ export default function App() {
           hud={brHud}
           onClose={handleCloseModal}
           onOpenFeniOsm={() => handleOpenModal('feni_osm')}
+          onOpenNaighorGram={() => handleOpenModal('naighor_gram')}
         />
       )}
 
       {modal === 'feni_osm' && <FeniOsmModal onClose={handleCloseModal} />}
+
+      {modal === 'naighor_gram' && <HauntedVillage3D onClose={handleCloseModal} />}
 
       {modal === 'map' && engineKind === 'hospital' && (
         <MapModal
@@ -1746,13 +1767,13 @@ export default function App() {
         <div
           role="alertdialog"
           aria-live="assertive"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06070a]/78 px-4 text-center"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06070a]/78 px-3 py-2 text-center sm:px-4"
         >
-          <div className="w-full max-w-md border border-[#9b2121]/75 bg-[#0b0e13]/96 px-6 py-7">
+          <div className="horror-scroll max-h-[92dvh] w-full max-w-md border border-[#9b2121]/75 bg-[#0b0e13]/96 px-4 py-4 sm:px-6 sm:py-7">
             <div className="font-mono-num text-[11px] font-semibold tracking-[0.26em] text-[#d63c3c] uppercase">
               Rank #{eliminatedBanner.placement} / {eliminatedBanner.totalPlayers}
             </div>
-            <h2 className="mt-1 font-display text-4xl font-bold tracking-[0.14em] text-[#eceef2] uppercase">
+            <h2 className="mt-1 font-display text-3xl font-bold tracking-[0.14em] text-[#eceef2] uppercase sm:text-4xl">
               Eliminated
             </h2>
             {eliminatedBanner.causeOfDeath && (

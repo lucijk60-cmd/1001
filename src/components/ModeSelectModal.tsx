@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check } from 'lucide-react';
+import { Check, Trees } from 'lucide-react';
 import classicImg from '../assets/images/mode_classic_survival_1798282463111.jpg';
 import villageImg from '../assets/images/mode_haunted_village_1798282462337.jpg';
 import nightImg from '../assets/images/mode_night_hunt_1798282465065.jpg';
@@ -68,12 +68,14 @@ export function getModeDisplayTitle(modeId: GameModeId): string {
 interface ModeSelectModalProps {
   selectedMode: GameModeId;
   onSelectMode: (modeId: GameModeId) => void;
+  onOpenNaighorGram?: () => void;
   onClose: () => void;
 }
 
 export const ModeSelectModal: React.FC<ModeSelectModalProps> = ({
   selectedMode,
   onSelectMode,
+  onOpenNaighorGram,
   onClose,
 }) => {
   const secondaryModes = GAME_MODES.filter(
@@ -166,6 +168,36 @@ export const ModeSelectModal: React.FC<ModeSelectModalProps> = ({
             })}
           </div>
         </div>
+
+        {onOpenNaighorGram && (
+          <div>
+            <div className="mb-2 text-[10px] font-semibold tracking-widest text-[#7c8798] uppercase">
+              3D Map Preview
+            </div>
+            <button
+              type="button"
+              onClick={onOpenNaighorGram}
+              className="flex w-full items-center justify-between gap-3 border border-[#b82929]/55 bg-[#160d0e] px-4 py-3 text-left transition-colors hover:border-[#d63c3c]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center border border-[#b82929]/50 bg-[#241012] text-[#e05858]">
+                  <Trees className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate font-display text-sm font-semibold text-[#eceef2]">
+                    নাইঘর গ্রাম (Haunted Village 3D)
+                  </div>
+                  <div className="truncate text-[11px] text-[#9aa3b2]">
+                    Interactive 3D map with central pond, winding roads, haunted houses &amp; 650 trees
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 border border-[#d63c3c]/60 bg-[#9b2121] px-2.5 py-1 text-[10px] font-bold tracking-wider text-white uppercase">
+                Open 3D
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </HorrorModalShell>
   );

@@ -325,7 +325,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           className="fixed inset-0 flex items-center justify-center bg-black/78 p-4"
           style={{ zIndex: 'var(--z-dialog)' }}
         >
-          <div className="w-full max-w-sm border border-[#b82929]/55 bg-[#0b0e13] p-5">
+          <div className="horror-scroll max-h-[90dvh] w-full max-w-sm border border-[#b82929]/55 bg-[#0b0e13] p-4 sm:p-5">
             <h3 className="font-display text-base font-semibold text-white uppercase">
               Confirm Purchase
             </h3>

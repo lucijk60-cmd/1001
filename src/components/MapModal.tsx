@@ -29,14 +29,14 @@ export const MapModal: React.FC<MapModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-6">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-white/15 bg-[#0b0e13]">
+      <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden border border-white/15 bg-[#0b0e13]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 sm:px-5 sm:py-3.5">
           <div>
-            <h2 className="font-display text-lg font-semibold tracking-wide text-[#eceef2]">
+            <h2 className="font-display text-sm font-semibold tracking-wide text-[#eceef2] sm:text-lg">
               {tab === 'hospital' ? 'Chapter 1 Floorplan' : 'World Map · Ten Cursed Regions'}
             </h2>
-            <p className="mt-0.5 text-xs text-[#8e99aa]">
+            <p className="mt-0.5 text-[10px] text-[#8e99aa] sm:text-xs">
               {tab === 'hospital'
                 ? 'Undiscovered wings stay shrouded until explored or pinged with Ghost Sense.'
                 : 'Region 1 is fully playable. Regions 2–10 unlock across future chapters.'}
@@ -46,14 +46,14 @@ export const MapModal: React.FC<MapModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close map"
-            className="flex h-9 w-9 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white sm:h-9 sm:w-9"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Segmented Tab Bar */}
-        <div className="flex items-center gap-1 border-b border-white/10 bg-[#080a0d] px-5 py-2">
+        <div className="flex items-center gap-1 border-b border-white/10 bg-[#080a0d] px-3 py-1.5 sm:px-5 sm:py-2">
           <button
             type="button"
             onClick={() => setTab('hospital')}

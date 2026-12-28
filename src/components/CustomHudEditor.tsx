@@ -179,7 +179,13 @@ export const CustomHudEditor: React.FC<CustomHudEditorProps> = ({
         onPointerMove={handlePointerMoveStage}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        className="relative h-full w-full touch-none"
+        style={{
+          top: 'var(--safe-top)',
+          right: 'var(--safe-right)',
+          bottom: 'var(--safe-bottom)',
+          left: 'var(--safe-left)',
+        }}
+        className="absolute touch-none"
       >
         {/* Safe-zone guide border so buttons never clip display cutouts */}
         {!previewMode && (
@@ -228,7 +234,7 @@ export const CustomHudEditor: React.FC<CustomHudEditorProps> = ({
                 transform: `translate(-50%, -50%) scale(${cfg.scale})`,
               }}
               className={`absolute flex flex-col items-center justify-center rounded-full border-2 touch-none transition-colors ${
-                isJoystick ? 'h-24 w-24' : isFire ? 'h-16 w-16' : 'h-11 w-11'
+                isJoystick ? 'touch-joystick h-24 w-24' : isFire ? 'touch-fire-main h-16 w-16' : 'touch-btn-sm h-11 w-11'
               } ${
                 isSelected && !previewMode
                   ? 'border-[#d4a437] bg-[#241b0b]/92 text-[#f3cf70]'
@@ -255,7 +261,7 @@ export const CustomHudEditor: React.FC<CustomHudEditorProps> = ({
         )}
 
         {/* Top Control Bar */}
-        <div className="pointer-events-auto fixed top-2 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 border border-white/15 bg-[#07090d]/95 px-2.5 py-1.5">
+        <div className="pointer-events-auto fixed top-1.5 left-1/2 z-30 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1 border border-white/15 bg-[#07090d]/95 px-2 py-1 sm:top-2 sm:gap-1.5 sm:px-2.5 sm:py-1.5">
           {HUD_LAYOUT_SLOTS.map((slot) => (
             <button
               key={slot.id}
@@ -319,7 +325,7 @@ export const CustomHudEditor: React.FC<CustomHudEditorProps> = ({
 
         {/* Selected Control Inspector Panel (Bottom Center) */}
         {!previewMode && (
-          <div className="pointer-events-auto fixed bottom-2 left-1/2 z-30 flex w-[94vw] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-3 border border-[#d4a437]/35 bg-[#07090d]/96 px-4 py-2.5 text-xs">
+          <div className="pointer-events-auto fixed bottom-1.5 left-1/2 z-30 flex w-[96vw] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-2 border border-[#d4a437]/35 bg-[#07090d]/96 px-3 py-1.5 text-xs sm:bottom-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <div className="flex items-center gap-2">
               <span className="border border-[#d4a437]/50 bg-[#1b150a] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#f3cf70]">
                 {selected.label}

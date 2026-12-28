@@ -31,12 +31,12 @@ export const MatchSummaryModal: React.FC<MatchSummaryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Match Summary"
-      className="fixed inset-0 flex items-center justify-center bg-black/88 p-3 sm:p-4"
+      className="fixed inset-0 flex items-center justify-center bg-black/88 p-2.5 sm:p-4"
       style={{ zIndex: 'var(--z-modal)' }}
     >
-      <div className="w-full max-w-lg border border-[#94a3b8]/22 bg-[#0b0e13] p-5 sm:p-6">
+      <div className="horror-scroll max-h-[92dvh] w-full max-w-lg border border-[#94a3b8]/22 bg-[#0b0e13] p-4 sm:p-6 [@media(max-height:620px)]:p-3.5">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3.5">
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-2.5 sm:pb-3.5">
           <div>
             <div className="text-[10px] font-medium tracking-[0.18em] text-[#9aa3b2] uppercase">
               {modeDef?.name ?? summary.mode}

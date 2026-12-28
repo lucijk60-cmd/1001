@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dlb-horror-v3';
+const CACHE_NAME = 'dlb-horror-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

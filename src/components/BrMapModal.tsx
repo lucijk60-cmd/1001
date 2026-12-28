@@ -12,9 +12,15 @@ interface BrMapModalProps {
   hud: BrHudSnapshot | null;
   onClose: () => void;
   onOpenFeniOsm?: () => void;
+  onOpenNaighorGram?: () => void;
 }
 
-export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose, onOpenFeniOsm }) => {
+export const BrMapModal: React.FC<BrMapModalProps> = ({
+  hud,
+  onClose,
+  onOpenFeniOsm,
+  onOpenNaighorGram,
+}) => {
   const width = 460;
   const height = 520;
   // Map world bounds X ∈ [-190, +190], Z ∈ [-215, +215] to preserve Bangladesh proportions
@@ -51,23 +57,32 @@ export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose, onOpenFeni
       }}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-6"
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col border border-white/15 bg-[#0b0e13]">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden border border-white/15 bg-[#0b0e13]">
+        <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 sm:px-5 sm:py-3.5">
           <div>
-            <h2 className="font-display text-lg font-semibold tracking-wide text-white">
+            <h2 className="font-display text-sm font-semibold tracking-wide text-white sm:text-lg">
               Bangladesh Tactical Map · 13 Sectors
             </h2>
-            <p className="text-xs text-[#9aa3b2] font-mono-num">
+            <p className="text-[10px] text-[#9aa3b2] font-mono-num sm:text-xs">
               10 Rivers · 5 Bridges · Bay of Bengal
               {hud ? ` · Zone Phase ${hud.zonePhase} (${hud.zoneShrinking ? 'Closing' : `${Math.ceil(hud.zoneTimer)}s`})` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {onOpenNaighorGram && (
+              <button
+                type="button"
+                onClick={onOpenNaighorGram}
+                className="h-8 border border-[#b82929]/65 bg-[#1b0e0f] px-2.5 text-[11px] font-semibold text-[#ffd7d7] hover:border-[#d63c3c] sm:h-10 sm:px-3 sm:text-xs"
+              >
+                নাইঘর গ্রাম 3D
+              </button>
+            )}
             {onOpenFeniOsm && (
               <button
                 type="button"
                 onClick={onOpenFeniOsm}
-                className="h-10 border border-[#d4a437]/50 bg-[#1a150b] px-3 text-xs font-semibold text-[#f3cf70] hover:border-[#f0c75e]"
+                className="h-8 border border-[#d4a437]/50 bg-[#1a150b] px-2.5 text-[11px] font-semibold text-[#f3cf70] hover:border-[#f0c75e] sm:h-10 sm:px-3 sm:text-xs"
               >
                 Feni 5km OSM
               </button>
@@ -76,7 +91,7 @@ export const BrMapModal: React.FC<BrMapModalProps> = ({ hud, onClose, onOpenFeni
               type="button"
               onClick={onClose}
               aria-label="Close tactical map"
-              className="flex h-10 w-10 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white"
+              className="flex h-8 w-8 items-center justify-center border border-white/15 text-[#cbd5e1] hover:border-white/40 hover:text-white sm:h-10 sm:w-10"
             >
               <X className="h-4 w-4" />
             </button>

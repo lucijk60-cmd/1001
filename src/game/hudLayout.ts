@@ -38,11 +38,14 @@ export interface HudControlConfig {
   lockedVisible?: boolean;
 }
 
+export const HUD_LAYOUT_VERSION = 2;
+
 export interface HudLayoutProfile {
   id: HudLayoutSlotId;
   name: string;
   controls: Record<HudControlId, HudControlConfig>;
   cameraAreaSensitivity: number; // 0.3..2.0
+  version?: number;
 }
 
 export const HUD_SAFE_MIN_X = 5;
@@ -108,6 +111,7 @@ export function createDefaultHudLayout(
     name,
     controls: createDefaultHudControls(),
     cameraAreaSensitivity: 1.0,
+    version: HUD_LAYOUT_VERSION,
   };
 }
 
@@ -141,6 +145,11 @@ export function sanitizeHudLayouts(raw: unknown): Record<HudLayoutSlotId, HudLay
   for (const slot of HUD_LAYOUT_SLOTS) {
     const incoming = obj[slot.id];
     if (!incoming || typeof incoming !== 'object') continue;
+    // Automatically migrate old unversioned default layout to fixed landscape coordinates
+    if (slot.id === 'default' && incoming.version !== HUD_LAYOUT_VERSION) {
+      defaults[slot.id] = createDefaultHudLayout('default', slot.name);
+      continue;
+    }
     const mergedControls = createDefaultHudControls();
     if (incoming.controls && typeof incoming.controls === 'object') {
       for (const cid of HUD_CONTROL_ORDER) {
@@ -168,6 +177,7 @@ export function sanitizeHudLayouts(raw: unknown): Record<HudLayoutSlotId, HudLay
       name: slot.name,
       controls: mergedControls,
       cameraAreaSensitivity: camSens,
+      version: HUD_LAYOUT_VERSION,
     };
   }
   return defaults;

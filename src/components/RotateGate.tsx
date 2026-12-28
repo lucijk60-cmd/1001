@@ -50,11 +50,11 @@ export const RotateGate: React.FC<RotateGateProps> = ({ visible, onRequestLandsc
       role="dialog"
       aria-modal="true"
       aria-label="Rotate device to landscape orientation"
-      className="fixed inset-0 flex flex-col items-center justify-center bg-[#06080b] p-6 text-center select-none"
+      className="fixed inset-0 flex flex-col items-center justify-center bg-[#06080b] p-4 sm:p-6 text-center select-none"
       style={{ zIndex: 'var(--z-rotate)' }}
     >
       <div className="pointer-events-none fixed inset-0 cinema-vignette" />
-      <div className="relative z-10 flex w-full max-w-sm flex-col items-center border border-white/14 bg-[#0b0f15]/96 px-6 py-7">
+      <div className="horror-scroll relative z-10 flex max-h-[92dvh] w-full max-w-sm flex-col items-center border border-white/14 bg-[#0b0f15]/96 px-5 py-6 sm:px-6 sm:py-7">
         <div className="mb-4 h-0.5 w-16 bg-[#b82929]" />
 
         {/* Animated phone-to-landscape icon */}

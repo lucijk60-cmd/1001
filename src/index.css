@@ -122,8 +122,8 @@
   right: max(10px, env(safe-area-inset-right));
 }
 
-/* Compact phone-landscape overrides (heights <= 520px such as 667x375, 740x360, 844x390, 915x412) */
-@media (max-height: 520px) and (orientation: landscape) {
+/* Compact phone/tablet/iframe-landscape overrides (heights <= 620px such as 667x375, 740x360, 844x390, 915x412, 1024x600) */
+@media (max-height: 620px) and (orientation: landscape) {
   .safe-top-left {
     top: max(6px, env(safe-area-inset-top));
     left: max(8px, env(safe-area-inset-left));

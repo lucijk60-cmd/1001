@@ -717,7 +717,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
         }`}
       >
         {/* EP + Armor + Health + Stamina Bars */}
-        <div className="w-full border border-white/14 bg-[#0b0e13]/90 px-2 py-1 sm:px-2.5 sm:py-1.5 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1">
+        <div className="w-full border border-white/14 bg-[#0b0e13]/90 px-2 py-1 sm:px-2.5 sm:py-1.5 [@media(max-height:620px)]:px-2 [@media(max-height:620px)]:py-1">
           <div className="mb-1 flex items-center gap-2 font-mono-num text-[9px] tabular-nums">
             <span className="w-3 shrink-0 font-semibold text-[#9aa3b2]">EP</span>
             <div className="h-1 flex-1 bg-white/10">

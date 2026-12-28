@@ -41,9 +41,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       <div className="pointer-events-none fixed inset-0 cinema-vignette" />
       <div className="relative z-10 flex w-full max-w-md flex-col items-center">
         <div className="mb-2 h-0.5 w-20 bg-[#b82929] sm:mb-3" />
-        <h1 className="font-display text-3xl font-bold tracking-[0.18em] text-[#eceef2] uppercase sm:text-5xl [@media(max-height:520px)]:text-3xl">
+        <h1 className="font-display text-3xl font-bold tracking-[0.18em] text-[#eceef2] uppercase sm:text-5xl [@media(max-height:620px)]:text-3xl">
           DON&apos;T LOOK
-          <span className="block text-[#c83333] [@media(max-height:520px)]:inline [@media(max-height:520px)]:ml-2">
+          <span className="block text-[#c83333] [@media(max-height:620px)]:inline [@media(max-height:620px)]:ml-2">
             BEHIND
           </span>
         </h1>
@@ -83,7 +83,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <HorrorButton
           variant="primary"
           onClick={handleEnter}
-          className="mt-4 h-10 w-full text-sm tracking-[0.18em] sm:mt-6 sm:h-12 [@media(max-height:520px)]:h-10"
+          className="mt-4 h-10 w-full text-sm tracking-[0.18em] sm:mt-6 sm:h-12 [@media(max-height:620px)]:h-10"
         >
           <Play className="h-4 w-4 fill-current" />
           Enter Lobby
