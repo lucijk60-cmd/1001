@@ -20,12 +20,13 @@ import type {
   SaveData,
   UpgradeKey,
 } from '../game/types';
+import { ThreeModelViewer } from './ThreeModelViewer';
 
 const DYE_SWATCHES = ['#b39f8d', '#2d3b46', '#1f5e3b', '#59342d', '#3e473a', '#4b3b2c', '#22262b'];
 
 interface CharacterModalProps {
   save: SaveData;
-  initialTab?: 'survivors' | 'upgrades' | 'rank' | 'codex';
+  initialTab?: 'survivors' | 'model3d' | 'upgrades' | 'rank' | 'codex';
   onClose: () => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
   onSelectCharacter?: (id: CharacterId) => void;
@@ -42,7 +43,9 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   onUnlockCharacter,
   onUpdateOutfit,
 }) => {
-  const [tab, setTab] = useState<'survivors' | 'upgrades' | 'rank' | 'codex'>(initialTab);
+  const [tab, setTab] = useState<'survivors' | 'model3d' | 'upgrades' | 'rank' | 'codex'>(
+    initialTab,
+  );
   const rankDef = getRankForXp(save.xp);
   const nextRank = getNextRank(rankDef.rank);
   const evolution = getEvolutionTier(save.upgrades);
@@ -88,6 +91,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
         <div className="flex flex-wrap items-center gap-1 border-b border-white/10 bg-[#080a0d] px-3 py-1.5 sm:px-5 sm:py-2">
           {([
             ['survivors', 'Survivors'],
+            ['model3d', 'adam 3D'],
             ['upgrades', 'Upgrades & Evolution'],
             ['rank', 'Rank & Decay Rules'],
             ['codex', 'Entity Codex'],
@@ -108,6 +112,20 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
         </div>
 
         <div className="horror-scroll flex-1 p-5">
+          {tab === 'model3d' && (
+            <div className="space-y-2.5">
+              <ThreeModelViewer mode="adam" />
+              <div className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-[#0e1218] px-3 py-1.5 text-[11px] text-[#9aa3b2]">
+                <span>
+                  Articulated Three.js survivor rig · Tactical plate carrier, headset, poses &amp; held RAINIER AK
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-[#7c8798]">
+                  Offline Ready · GLB Export
+                </span>
+              </div>
+            </div>
+          )}
+
           {tab === 'survivors' && (
             <div className="grid gap-3 md:grid-cols-2">
               {CHARACTER_LIST.map((ch) => {

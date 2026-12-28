@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ATTACHMENT_DEFS, RARITY_COLORS, WEAPON_LIST } from '../game/weapons';
 import type { AttachmentType, WeaponCategory } from '../game/types';
 import { HorrorButton, HorrorModalShell, HorrorTabButton } from './ui/HorrorUI';
+import { ThreeModelViewer } from './ThreeModelViewer';
 
 interface LoadoutModalProps {
   inTraining: boolean;
@@ -9,8 +10,9 @@ interface LoadoutModalProps {
   onEquipTrainingWeapon?: (weaponId: string) => void;
 }
 
-const CATEGORIES: Array<{ id: 'all' | WeaponCategory; label: string }> = [
+const CATEGORIES: Array<{ id: 'all' | 'ak_3d' | WeaponCategory; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'ak_3d', label: 'RAINIER AK 3D' },
   { id: 'ar', label: 'AR' },
   { id: 'smg', label: 'SMG' },
   { id: 'shotgun', label: 'Shotgun' },
@@ -27,18 +29,22 @@ export const LoadoutModal: React.FC<LoadoutModalProps> = ({
   onClose,
   onEquipTrainingWeapon,
 }) => {
-  const [filter, setFilter] = useState<'all' | WeaponCategory>('all');
+  const [filter, setFilter] = useState<'all' | 'ak_3d' | WeaponCategory>('all');
   const weapons =
-    filter === 'all' ? WEAPON_LIST : WEAPON_LIST.filter((w) => w.category === filter);
+    filter === 'all' || filter === 'ak_3d'
+      ? WEAPON_LIST
+      : WEAPON_LIST.filter((w) => w.category === filter);
 
   return (
     <HorrorModalShell
       ariaLabel="Armory and Attachments"
       title="Armory"
       subtitle={
-        inTraining
-          ? 'Training Ground active — equip any weapon immediately.'
-          : 'Loot weapons across Bangladesh sectors or recover crates from airdrops.'
+        filter === 'ak_3d'
+          ? 'Real-time procedural Three.js PBR model — rotate, swap finishes, toggle attachments, or export .GLB.'
+          : inTraining
+            ? 'Training Ground active — equip any weapon immediately.'
+            : 'Loot weapons across Bangladesh sectors or recover crates from airdrops.'
       }
       maxWidthClass="max-w-4xl"
       onClose={onClose}
@@ -52,6 +58,20 @@ export const LoadoutModal: React.FC<LoadoutModalProps> = ({
       </div>
 
       <div className="horror-scroll flex-1 space-y-5 p-4 sm:p-5">
+        {filter === 'ak_3d' ? (
+          <div className="space-y-2.5">
+            <ThreeModelViewer mode="rainier_ak" />
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-[#0e1218] px-3 py-1.5 text-[11px] text-[#9aa3b2]">
+              <span>
+                Procedural Three.js build · Brushed steel, M-LOK handguard, curved waffle mag, optic &amp; bolt animation
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-[#7c8798]">
+                Offline Ready · GLB Export
+              </span>
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="grid gap-3 md:grid-cols-2">
           {weapons.map((w) => {
             const rc = RARITY_COLORS[w.rarity];
@@ -145,6 +165,8 @@ export const LoadoutModal: React.FC<LoadoutModalProps> = ({
             })}
           </div>
         </div>
+        </>
+        )}
       </div>
     </HorrorModalShell>
   );
