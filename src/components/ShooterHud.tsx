@@ -291,7 +291,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
       )}
 
       {/* Top-Center Compass */}
-      <div className="fixed left-1/2 top-2 z-10 hidden -translate-x-1/2 flex-col items-center sm:flex">
+      <div className="hud-compass fixed left-1/2 top-1.5 z-10 hidden -translate-x-1/2 flex-col items-center sm:top-2 sm:flex">
         <div className="relative h-6 w-[250px] overflow-hidden border-b border-white/20 bg-[#080a0e]/76">
           {COMPASS_LABELS.map((c) => {
             let diff = c.deg - headingDeg;
@@ -338,9 +338,9 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
       )}
 
       {/* Top-Left: Match Counters + Sector + Zone */}
-      <div className="fixed left-2.5 top-2.5 flex flex-col gap-1.5 sm:left-4 sm:top-4">
-        <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-xs tabular-nums">
-          <div className="flex items-center gap-1.5 border border-white/14 bg-[#0b0e13]/88 px-2.5 py-1">
+      <div className="safe-top-left fixed flex flex-col gap-1 sm:gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 font-mono-num text-[11px] tabular-nums sm:gap-1.5 sm:text-xs">
+          <div className="flex items-center gap-1 border border-white/14 bg-[#0b0e13]/88 px-2 py-0.5 sm:gap-1.5 sm:px-2.5 sm:py-1">
             <span className="text-[10px] font-medium text-[#9aa3b2]">Alive</span>
             <span className="font-semibold text-[#eceef2]">
               {hud.aliveCount}
@@ -446,15 +446,15 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
       )}
 
       {/* TOP-RIGHT: Minimap + Quick Action Buttons + Kill Feed */}
-      <div className="fixed right-2.5 top-2.5 flex flex-col items-end gap-1.5 sm:right-4 sm:top-4">
-        <div className="flex items-start gap-2">
+      <div className="safe-top-right fixed flex flex-col items-end gap-1 sm:gap-1.5">
+        <div className="flex items-start gap-1.5 sm:gap-2">
           {/* Quick Utility Buttons */}
           <div className="pointer-events-auto flex flex-col gap-1">
             <button
               type="button"
               onClick={onPause}
               aria-label="Pause"
-              className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#e2e8f0] hover:border-white/40"
+              className="hud-quick-btn flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#e2e8f0] hover:border-white/40"
             >
               <Pause className="h-3.5 w-3.5" />
             </button>
@@ -462,7 +462,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               type="button"
               onClick={onOpenMap}
               aria-label="Tactical map"
-              className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#e2e8f0] hover:border-white/40"
+              className="hud-quick-btn flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#e2e8f0] hover:border-white/40"
             >
               <MapIcon className="h-3.5 w-3.5" />
             </button>
@@ -470,7 +470,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               type="button"
               onClick={onOpenInventory}
               aria-label="Inventory"
-              className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#e2e8f0] hover:border-white/40"
+              className="hud-quick-btn flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#e2e8f0] hover:border-white/40"
             >
               <Backpack className="h-3.5 w-3.5" />
             </button>
@@ -478,7 +478,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               type="button"
               onClick={onOpenWeapons}
               aria-label="Armory"
-              className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#fbbf24] hover:border-amber-300/60"
+              className="hud-quick-btn flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#fbbf24] hover:border-amber-300/60"
             >
               <Wrench className="h-3.5 w-3.5" />
             </button>
@@ -486,7 +486,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
               type="button"
               onClick={onToggleCamera}
               aria-label="Switch camera"
-              className="flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#cbd5e1] hover:border-white/40"
+              className="hud-quick-btn flex h-8 w-8 items-center justify-center border border-white/15 bg-[#090c10]/88 text-[#cbd5e1] hover:border-white/40"
             >
               <Eye className="h-3.5 w-3.5" />
             </button>
@@ -497,7 +497,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
             type="button"
             onClick={onOpenMap}
             aria-label="Open full map"
-            className="pointer-events-auto relative h-[96px] w-[96px] shrink-0 overflow-hidden rounded-full border border-white/25 bg-[#090c10] sm:h-[124px] sm:w-[124px]"
+            className="hud-minimap-btn pointer-events-auto relative h-[92px] w-[92px] shrink-0 overflow-hidden rounded-full border border-white/25 bg-[#090c10] sm:h-[124px] sm:w-[124px]"
           >
             <canvas ref={miniCanvasRef} width={124} height={124} className="h-full w-full" />
             <span className="pointer-events-none absolute left-1/2 top-0.5 -translate-x-1/2 text-[8px] font-semibold text-white/70">
@@ -508,7 +508,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
 
         {/* Kill Feed */}
         {hud.killFeed.length > 0 && (
-          <div className="flex max-w-[210px] flex-col items-end gap-1 sm:max-w-[250px]">
+          <div className="hud-killfeed flex max-w-[210px] flex-col items-end gap-1 sm:max-w-[250px]">
             {hud.killFeed.slice(-4).map((item) => (
               <div
                 key={item.id}
@@ -674,7 +674,7 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
       </div>
 
       {/* TOAST & INTERACT PROMPT */}
-      <div className="fixed bottom-[118px] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-[128px]">
+      <div className="hud-br-toast fixed bottom-[118px] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-[128px]">
         {hud.toastText && (
           <div className="max-w-[90vw] border border-white/15 bg-[#090c10]/90 px-3 py-1 text-center text-xs text-[#e2e8f0]">
             {hud.toastText}
@@ -712,12 +712,12 @@ export const ShooterHud: React.FC<ShooterHudProps> = ({
 
       {/* BOTTOM-CENTER: Vitals + Weapon Slots + Desktop Quick Keys */}
       <div
-        className={`fixed bottom-2.5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-3.5 ${
+        className={`hud-br-bottom fixed bottom-2.5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-3.5 ${
           showTouchControls ? 'w-[220px] sm:w-[320px]' : 'w-[340px] sm:w-[500px]'
         }`}
       >
         {/* EP + Armor + Health + Stamina Bars */}
-        <div className="w-full border border-white/14 bg-[#0b0e13]/90 px-2.5 py-1.5">
+        <div className="w-full border border-white/14 bg-[#0b0e13]/90 px-2 py-1 sm:px-2.5 sm:py-1.5 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1">
           <div className="mb-1 flex items-center gap-2 font-mono-num text-[9px] tabular-nums">
             <span className="w-3 shrink-0 font-semibold text-[#9aa3b2]">EP</span>
             <div className="h-1 flex-1 bg-white/10">

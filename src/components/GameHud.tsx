@@ -55,8 +55,14 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 flex flex-col justify-between p-3 sm:p-5"
-      style={{ zIndex: 'var(--z-hud)' }}
+      className="pointer-events-none fixed inset-0 flex flex-col justify-between p-2.5 sm:p-5 [@media(max-height:520px)]:p-2"
+      style={{
+        zIndex: 'var(--z-hud)',
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingRight: 'max(0.65rem, env(safe-area-inset-right))',
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.65rem, env(safe-area-inset-left))',
+      }}
     >
       {/* Fear & Damage Vignette Overlays (compositor opacity only, no backdrop-filter) */}
       <div
@@ -90,7 +96,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* TOP BAR */}
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         {/* Top-Left Vitals & Rank */}
-        <div className="w-40 bg-[#090c10]/85 border border-white/10 p-2 sm:w-60 sm:p-3">
+        <div className="w-40 bg-[#090c10]/85 border border-white/10 p-2 sm:w-60 sm:p-3 [@media(max-height:520px)]:w-44 [@media(max-height:520px)]:p-2">
           <div className="flex items-baseline justify-between text-[10px] sm:text-[11px] text-[#9aa3b2]">
             <span className="truncate font-medium text-[#eceef2]">{hud.currentRoomName}</span>
             <span className="font-mono-num shrink-0 pl-1.5 sm:pl-2">
@@ -174,7 +180,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
           </div>
 
-          <div className="bg-[#090c10]/85 border border-white/10 px-2.5 py-1.5 text-right text-[10px] sm:px-3 sm:py-2 sm:text-[11px] font-mono-num">
+          <div className="bg-[#090c10]/85 border border-white/10 px-2.5 py-1.5 text-right text-[10px] sm:px-3 sm:py-2 sm:text-[11px] font-mono-num [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1 [@media(max-height:520px)]:text-[9px]">
             <div className="flex items-center justify-end gap-2 text-[#7fe4f2]">
               <span>Cores</span>
               <span className="font-semibold text-[#eceef2]">{ghostCoresWallet + hud.runGhostCores}</span>

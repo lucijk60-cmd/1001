@@ -1,8 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  RotateCcw,
-  X,
-} from 'lucide-react';
 import { BrMapModal } from './components/BrMapModal';
 import { CharacterModal } from './components/CharacterModal';
 import { CreditsModal } from './components/CreditsModal';
@@ -27,6 +23,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { RunSummaryModal } from './components/RunSummaryModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal, type ShopCatalogItem } from './components/ShopModal';
+import { RotateGate, tryLockLandscape } from './components/RotateGate';
 import { ShooterHud } from './components/ShooterHud';
 import { SocialModal } from './components/SocialModal';
 import { SplashScreen } from './components/SplashScreen';
@@ -167,8 +164,23 @@ export default function App() {
       new URLSearchParams(window.location.search).get('mobile') === '1'
     );
   });
-  const [isPortraitPhone, setIsPortraitPhone] = useState(false);
-  const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
+  const computePortraitBlocked = () => {
+    if (typeof window === 'undefined') return false;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if (!isPortrait) return false;
+    const touch =
+      window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    const mobileQuery =
+      window.location.pathname.toLowerCase().startsWith('/mobile') ||
+      new URLSearchParams(window.location.search).get('mobile') === '1';
+    return touch || mobileQuery || window.innerWidth < 960;
+  };
+  const [isPortraitBlocked, setIsPortraitBlocked] = useState<boolean>(() =>
+    computePortraitBlocked()
+  );
+  const [hasEnteredLandscape, setHasEnteredLandscape] = useState<boolean>(
+    () => !computePortraitBlocked()
+  );
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -178,7 +190,15 @@ export default function App() {
       const mq = window.matchMedia('(pointer: coarse)');
       const touch = mq.matches || navigator.maxTouchPoints > 0;
       setIsTouchDevice(touch);
-      setIsPortraitPhone(window.innerWidth < 680 && window.innerHeight > window.innerWidth);
+      const blocked = computePortraitBlocked();
+      setIsPortraitBlocked(blocked);
+      if (!blocked) {
+        setHasEnteredLandscape(true);
+      } else if (screenRef.current === 'playing') {
+        setScreen('paused');
+        brEngineRef.current?.setScreen('paused');
+        hospitalEngineRef.current?.setScreen('paused');
+      }
     };
     updateDevice();
     window.addEventListener('resize', updateDevice);
@@ -192,14 +212,12 @@ export default function App() {
   // Automatically attempt landscape orientation lock & immersive view on first mobile gesture (no root required)
   useEffect(() => {
     if (!isTouchDevice) return;
+    void tryLockLandscape(false);
     let tried = false;
     const lockLandscapeOnGesture = () => {
       if (tried) return;
       tried = true;
-      const orientation = window.screen.orientation as unknown as {
-        lock?: (o: string) => Promise<void>;
-      };
-      orientation?.lock?.('landscape').catch(() => {});
+      void tryLockLandscape(true);
     };
     window.addEventListener('pointerdown', lockLandscapeOnGesture, { once: true, passive: true });
     return () => {
@@ -552,7 +570,7 @@ export default function App() {
   // Mount either BattleRoyaleEngine (primary) or legacy HorrorGameEngine (Chapter 1 Extraction)
   useEffect(() => {
     const container = mountRef.current;
-    if (!container) return;
+    if (!container || !hasEnteredLandscape) return;
 
     if (engineKind === 'br') {
       const engine = new BattleRoyaleEngine(container, saveRef.current, {
@@ -859,7 +877,7 @@ export default function App() {
       engine.dispose();
       hospitalEngineRef.current = null;
     };
-  }, [engineKind]);
+  }, [engineKind, hasEnteredLandscape]);
 
   const setActiveEngineScreen = (next: GameScreen) => {
     setScreen(next);
@@ -1160,18 +1178,22 @@ export default function App() {
         <div className="pointer-events-none fixed inset-0 z-[2] cinema-vignette" />
       )}
 
+      {/* Mandatory Landscape Gate: blocks loading & gameplay on portrait phones */}
+      <RotateGate visible={isPortraitBlocked} />
+
       {/* Boot Splash Screen with real server connection indicator */}
       {showSplash && (
         <SplashScreen
           mpStatus={mpStatus}
           onlineCount={onlineCount}
+          paused={isPortraitBlocked}
           onEnter={() => setShowSplash(false)}
         />
       )}
 
       {/* Real Staged World Loading Progress Overlay */}
-      {loadState.active && engineKind === 'br' && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070b0f] p-6">
+      {!isPortraitBlocked && loadState.active && engineKind === 'br' && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070b0f] p-4 sm:p-6">
           <div className="w-full max-w-md space-y-3 border border-white/15 bg-[#0b1016] p-6">
             <h2 className="font-display text-xl font-semibold tracking-wider text-white">
               DON&apos;T LOOK BEHIND
@@ -1323,21 +1345,6 @@ export default function App() {
         />
       )}
 
-      {/* Dismissible portrait rotate tip during active mobile gameplay */}
-      {screen === 'playing' && isPortraitPhone && !rotateHintDismissed && (
-        <div className="fixed top-2 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 border border-amber-400/45 bg-[#171209]/95 px-3 py-1.5 text-[11px] text-amber-200">
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Rotate phone to Landscape for best aim</span>
-          <button
-            type="button"
-            onClick={() => setRotateHintDismissed(true)}
-            aria-label="Dismiss rotate hint"
-            className="ml-1 text-white/70 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* iOS Safari Home Screen Install Guide Modal */}
       {showIOSGuide && (

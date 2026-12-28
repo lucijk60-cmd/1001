@@ -189,6 +189,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         />
       )}
 
+      {/* Safe-area container for all touch buttons so notches/home bars never clip controls */}
+      <div
+        className="pointer-events-none fixed"
+        style={{
+          top: 'var(--safe-top)',
+          right: 'var(--safe-right)',
+          bottom: 'var(--safe-bottom)',
+          left: 'var(--safe-left)',
+        }}
+      >
       {/* Virtual Movement Joystick */}
       {isShown(controls.joystick) && (
         <div
@@ -211,11 +221,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             resetStick();
           }}
           onPointerCancel={resetStick}
-          className="pointer-events-auto absolute flex h-24 w-24 items-center justify-center rounded-full border border-white/30 bg-black/48 touch-none sm:h-28 sm:w-28"
+          className="touch-joystick pointer-events-auto absolute flex h-24 w-24 items-center justify-center rounded-full border border-white/30 bg-black/48 touch-none sm:h-28 sm:w-28"
         >
           <div className="h-2 w-2 rounded-full bg-white/30" />
           <div
-            className="absolute h-10 w-10 rounded-full border border-white/55 bg-white/24 sm:h-11 sm:w-11"
+            className="touch-joystick-knob absolute h-10 w-10 rounded-full border border-white/55 bg-white/24 sm:h-11 sm:w-11"
             style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
           />
         </div>
@@ -243,7 +253,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             setLeftFiring(false);
             if (!firing) onFireChange?.(false);
           }}
-          className={`pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border-2 touch-none ${
+          className={`touch-btn-md pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border-2 touch-none ${
             leftFiring
               ? 'border-amber-200 bg-[#d93838]/95 text-white'
               : 'border-[#ef4444]/85 bg-[#6b1515]/82 text-[#ffe4e4]'
@@ -288,7 +298,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             setFiring(false);
             if (!leftFiring) onFireChange?.(false);
           }}
-          className={`pointer-events-auto absolute flex h-16 w-16 items-center justify-center rounded-full border-2 font-bold touch-none ${
+          className={`touch-fire-main pointer-events-auto absolute flex h-16 w-16 items-center justify-center rounded-full border-2 font-bold touch-none ${
             firing
               ? 'border-amber-200 bg-[#d93838]/95 text-white'
               : 'border-[#ef4444]/85 bg-[#6b1515]/82 text-[#ffe4e4]'
@@ -323,7 +333,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             e.stopPropagation();
             if (onAimChange) onAimChange(false);
           }}
-          className={`pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border touch-none transition-colors ${
+          className={`touch-btn-md pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border touch-none transition-colors ${
             aiming
               ? 'border-[#d63c3c] bg-[#2a0f10]/90 text-[#eceef2]'
               : 'border-white/30 bg-black/58 text-white'
@@ -344,7 +354,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onReload?.();
           }}
-          className="pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/55 bg-black/62 text-amber-200"
+          className="touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/55 bg-black/62 text-amber-200"
         >
           <RotateCw className="h-4 w-4" />
         </button>
@@ -361,7 +371,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onSwitchWeapon?.();
           }}
-          className="pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/62 text-white"
+          className="touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/62 text-white"
         >
           <RefreshCw className="h-4 w-4" />
         </button>
@@ -379,7 +389,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             if (shooterMode) onSkill?.();
             else onGhostSense();
           }}
-          className={`pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
+          className={`touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
             (shooterMode ? skillReady : ghostSenseReady)
               ? 'border-cyan-400/75 bg-[#08242c]/88 text-cyan-200'
               : 'border-white/15 bg-black/48 text-white/35'
@@ -400,7 +410,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onToggleCrouch();
           }}
-          className={`pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
+          className={`touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
             crouching
               ? 'border-[#47c1d6] bg-[#102930]/90 text-[#91eaf6]'
               : 'border-white/25 bg-black/58 text-white/90'
@@ -421,7 +431,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onJump();
           }}
-          className="pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/58 text-white/90 active:bg-white/20"
+          className="touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/58 text-white/90 active:bg-white/20"
         >
           <ArrowUp className="h-4 w-4" />
         </button>
@@ -448,7 +458,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             setSprinting(false);
             onSprintChange(false);
           }}
-          className={`pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
+          className={`touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
             sprinting
               ? 'border-[#c23030] bg-[#5c1616]/92 text-white'
               : 'border-white/25 bg-black/58 text-white/90'
@@ -469,7 +479,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(10);
             onHeal?.();
           }}
-          className="pointer-events-auto absolute flex h-11 w-11 flex-col items-center justify-center rounded-full border border-emerald-400/60 bg-[#082118]/88 text-emerald-200"
+          className="touch-btn-sm pointer-events-auto absolute flex h-11 w-11 flex-col items-center justify-center rounded-full border border-emerald-400/60 bg-[#082118]/88 text-emerald-200"
         >
           <Heart className="h-4 w-4" />
           <span className="font-mono-num text-[9px] leading-none">{medkits}</span>
@@ -487,7 +497,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(10);
             onGrenade?.();
           }}
-          className="pointer-events-auto absolute flex h-11 w-11 flex-col items-center justify-center rounded-full border border-amber-400/60 bg-[#231908]/88 text-amber-200"
+          className="touch-btn-sm pointer-events-auto absolute flex h-11 w-11 flex-col items-center justify-center rounded-full border border-amber-400/60 bg-[#231908]/88 text-amber-200"
         >
           <Bomb className="h-4 w-4" />
           <span className="font-mono-num text-[9px] leading-none">{grenades}</span>
@@ -505,7 +515,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(10);
             onInteract();
           }}
-          className={`pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border ${
+          className={`touch-btn-md pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border ${
             canInteract
               ? 'border-emerald-300/85 bg-emerald-950/90 text-emerald-200'
               : 'border-white/20 bg-black/50 text-white/45'
@@ -527,7 +537,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             if (onRevive) onRevive();
             else onInteract();
           }}
-          className="pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#d63c3c] bg-[#2a0f10]/92 text-[#eceef2]"
+          className="touch-btn-md pointer-events-auto absolute flex h-12 w-12 items-center justify-center rounded-full border-2 border-[#d63c3c] bg-[#2a0f10]/92 text-[#eceef2]"
         >
           <ShieldPlus className="h-5 w-5" />
         </button>
@@ -544,7 +554,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onToggleFlashlight();
           }}
-          className={`pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
+          className={`touch-btn-sm pointer-events-auto absolute flex h-11 w-11 items-center justify-center rounded-full border ${
             flashlightOn
               ? 'border-amber-300/75 bg-amber-900/60 text-amber-100'
               : 'border-white/25 bg-black/58 text-white/70'
@@ -565,7 +575,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onOpenInventory();
           }}
-          className="pointer-events-auto absolute flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/58 text-[#eceef2]"
+          className="touch-btn-xs pointer-events-auto absolute flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/58 text-[#eceef2]"
         >
           <Backpack className="h-4 w-4" />
         </button>
@@ -582,11 +592,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             tapHaptic(8);
             onOpenMap();
           }}
-          className="pointer-events-auto absolute flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/58 text-[#eceef2]"
+          className="touch-btn-xs pointer-events-auto absolute flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/58 text-[#eceef2]"
         >
           <MapIcon className="h-4 w-4" />
         </button>
       )}
+      </div>
     </div>
   );
 };
